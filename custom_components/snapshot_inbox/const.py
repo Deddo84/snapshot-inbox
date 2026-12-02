@@ -6,7 +6,7 @@ import re
 from typing import Final
 
 DOMAIN: Final = "snapshot_inbox"
-VERSION: Final = "0.2.0"
+VERSION: Final = "0.2.1"
 
 CONF_CAMERA: Final = "camera"
 CONF_RETENTION_DAYS: Final = "retention_days"

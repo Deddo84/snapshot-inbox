@@ -21,6 +21,7 @@ const STRINGS = {
     empty: "No snapshots yet.",
     error: "Could not load the snapshots.",
     noEntry: "This link is not valid.",
+    retry: "Retry",
   },
   it: {
     close: "Chiudi",
@@ -35,6 +36,7 @@ const STRINGS = {
     empty: "Ancora nessuna foto.",
     error: "Impossibile caricare le foto.",
     noEntry: "Questo link non è valido.",
+    retry: "Riprova",
   },
 };
 
@@ -54,6 +56,7 @@ const SIGN_EXPIRES = 600; // seconds
 const DOUBLE_TAP_MS = 400;
 const DOUBLE_TAP_PX = 40;
 const DELETE_CONFIRM_MS = 4000;
+const LOAD_RETRIES = 4;
 
 const icon = (path) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -111,14 +114,22 @@ class SnapshotInboxPanel extends HTMLElement {
       return;
     }
     let result;
-    try {
-      result = await this._hass.callWS({
-        type: "snapshot_inbox/list",
-        entry_id: this._entry,
-      });
-    } catch (err) {
-      this._message(this._t("error"));
-      return;
+    // Right after the app opens from a notification the connection may still
+    // be settling: retry a few times before giving up.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        result = await this._hass.callWS({
+          type: "snapshot_inbox/list",
+          entry_id: this._entry,
+        });
+        break;
+      } catch (err) {
+        if (attempt >= LOAD_RETRIES) {
+          this._message(this._t("error"), true);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
     }
     this._title = result.title;
     this._snapshots = result.snapshots;
@@ -151,6 +162,7 @@ class SnapshotInboxPanel extends HTMLElement {
   }
 
   async _show(index) {
+    if (index !== this._index) this._imgRetried = false;
     this._index = index;
     this._deleteArmed = false;
     this._resetZoom();
@@ -469,8 +481,21 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$delete.classList.toggle("armed", this._deleteArmed);
   }
 
-  _message(text) {
-    this.$msg.textContent = text;
+  _message(text, withRetry = false) {
+    this.$msg.textContent = "";
+    const p = document.createElement("div");
+    p.textContent = text;
+    this.$msg.appendChild(p);
+    if (withRetry) {
+      const b = document.createElement("button");
+      b.textContent = this._t("retry");
+      b.addEventListener("click", () => {
+        this.$msg.hidden = true;
+        this._signed.clear();
+        this._load(this._snapshots[this._index]?.file);
+      });
+      this.$msg.appendChild(b);
+    }
     this.$msg.hidden = false;
     this.$img.classList.remove("loading");
   }
@@ -572,6 +597,7 @@ class SnapshotInboxPanel extends HTMLElement {
           font-size: 16px;
           opacity: 0.85;
         }
+        .msg { flex-direction: column; gap: 16px; }
         .msg[hidden] { display: none; }
         .toast {
           position: absolute;
@@ -623,10 +649,20 @@ class SnapshotInboxPanel extends HTMLElement {
 
     this.$img.addEventListener("load", () => {
       this.$img.classList.remove("loading");
+      this._imgRetried = false;
       this._resetZoom();
     });
     this.$img.addEventListener("error", () => {
-      if (this.$img.getAttribute("src")) this._message(this._t("error"));
+      if (!this.$img.getAttribute("src")) return;
+      const snap = this._snapshots[this._index];
+      if (snap && !this._imgRetried) {
+        // Expired or rejected signature: sign again once.
+        this._imgRetried = true;
+        this._signed.delete(snap.path);
+        this._show(this._index);
+        return;
+      }
+      this._message(this._t("error"), true);
     });
     $("close").addEventListener("click", () => this._close());
     this.$prev.addEventListener("click", () => this._step(-1));

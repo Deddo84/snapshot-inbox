@@ -1,3 +1,5 @@
+<p align="center"><img src="custom_components/snapshot_inbox/brand/logo@2x.png" alt="Snapshot Inbox" width="420"></p>
+
 # Snapshot Inbox
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
