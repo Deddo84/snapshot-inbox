@@ -28,6 +28,9 @@
     },
     "no_local_media": {
       "message": "No 'local' media folder is configured in Home Assistant, so snapshots cannot be stored."
+    },
+    "snapshot_not_found": {
+      "message": "Snapshot {file} was not found."
     }
   },
   "options": {
@@ -55,6 +58,20 @@
         }
       },
       "name": "Capture snapshot"
+    },
+    "delete": {
+      "description": "Deletes a snapshot from the inbox, for example one taken for a notification that was not sent in the end.",
+      "fields": {
+        "config_entry_id": {
+          "description": "The Snapshot Inbox camera the snapshot belongs to.",
+          "name": "Camera"
+        },
+        "file": {
+          "description": "File name returned by the capture action (file).",
+          "name": "File"
+        }
+      },
+      "name": "Delete snapshot"
     }
   }
 }

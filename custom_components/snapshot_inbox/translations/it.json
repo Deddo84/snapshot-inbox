@@ -28,6 +28,9 @@
     },
     "no_local_media": {
       "message": "In Home Assistant non è configurata una cartella multimediale 'local', quindi le foto non possono essere salvate."
+    },
+    "snapshot_not_found": {
+      "message": "La foto {file} non esiste."
     }
   },
   "options": {
@@ -55,6 +58,20 @@
         }
       },
       "name": "Scatta foto"
+    },
+    "delete": {
+      "description": "Elimina una foto dalla casella, ad esempio una scattata per una notifica che alla fine non è stata inviata.",
+      "fields": {
+        "config_entry_id": {
+          "description": "La telecamera di Snapshot Inbox a cui appartiene la foto.",
+          "name": "Telecamera"
+        },
+        "file": {
+          "description": "Nome del file restituito dall'azione Scatta foto (file).",
+          "name": "File"
+        }
+      },
+      "name": "Elimina foto"
     }
   }
 }

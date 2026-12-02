@@ -6,7 +6,7 @@ import re
 from typing import Final
 
 DOMAIN: Final = "snapshot_inbox"
-VERSION: Final = "0.1.1"
+VERSION: Final = "0.2.0"
 
 CONF_CAMERA: Final = "camera"
 CONF_RETENTION_DAYS: Final = "retention_days"
@@ -26,6 +26,8 @@ PANEL_COMPONENT: Final = "snapshot-inbox-panel"
 STATIC_URL: Final = "/snapshot_inbox_static"
 
 SERVICE_CAPTURE: Final = "capture"
+SERVICE_DELETE: Final = "delete"
+ATTR_FILE: Final = "file"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 
 # 20261202-203145-a1b2.jpg  (local time, random suffix avoids collisions)

@@ -64,6 +64,28 @@ The action returns:
 | `camera`   | Camera entity used.                                          |
 | `taken_at` | Capture time (ISO 8601).                                     |
 
+### Deleting a snapshot from an automation
+
+`snapshot_inbox.delete` removes one snapshot. Useful when you capture first and decide later whether to notify:
+
+```yaml
+  - action: snapshot_inbox.capture
+    data:
+      config_entry_id: YOUR_ENTRY_ID
+    response_variable: snap
+  - delay: 10
+  - if:
+      - condition: state
+        entity_id: binary_sensor.front_door_person
+        state: "off"
+    then:
+      - action: snapshot_inbox.delete
+        data:
+          config_entry_id: YOUR_ENTRY_ID
+          file: "{{ snap.file }}"
+      - stop: Nobody at the door
+```
+
 ### The viewer
 
 - Pinch, double‑tap or mouse wheel to zoom; drag to move around.

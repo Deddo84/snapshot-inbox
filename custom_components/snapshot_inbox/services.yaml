@@ -5,3 +5,15 @@ capture:
       selector:
         config_entry:
           integration: snapshot_inbox
+delete:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: snapshot_inbox
+    file:
+      required: true
+      example: "{{ snap.file }}"
+      selector:
+        text:
