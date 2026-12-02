@@ -51,6 +51,9 @@ const MIN_SCALE = 1;
 const MAX_SCALE = 6;
 const DOUBLE_TAP_SCALE = 2.5;
 const SIGN_EXPIRES = 600; // seconds
+const DOUBLE_TAP_MS = 400;
+const DOUBLE_TAP_PX = 40;
+const DELETE_CONFIRM_MS = 4000;
 
 const icon = (path) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -69,7 +72,8 @@ class SnapshotInboxPanel extends HTMLElement {
     this._resetZoom();
     this._pointers = new Map();
     this._gesture = null;
-    this._lastTap = 0;
+    this._lastTapAt = null;
+    this._lastToggle = 0;
     this._deleteArmed = false;
   }
 
@@ -204,7 +208,7 @@ class SnapshotInboxPanel extends HTMLElement {
       this._armTimer = setTimeout(() => {
         this._deleteArmed = false;
         this._updateChrome();
-      }, 3000);
+      }, DELETE_CONFIRM_MS);
       return;
     }
     clearTimeout(this._armTimer);
@@ -289,7 +293,11 @@ class SnapshotInboxPanel extends HTMLElement {
   }
 
   _onPointerDown(ev) {
-    this.$stage.setPointerCapture(ev.pointerId);
+    try {
+      this.$stage.setPointerCapture(ev.pointerId);
+    } catch (_err) {
+      // Some WebViews refuse capture for synthetic pointers: not needed to work.
+    }
     this._pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     this._startGesture();
   }
@@ -375,14 +383,31 @@ class SnapshotInboxPanel extends HTMLElement {
     }
     if (g.type === "pan" && !g.moved) {
       const now = Date.now();
-      if (now - this._lastTap < 300) {
-        this._lastTap = 0;
-        const p = this._local(ev.clientX, ev.clientY);
-        this._zoomAt(p, this._scale > 1 ? 1 : DOUBLE_TAP_SCALE, true);
+      const last = this._lastTapAt;
+      if (
+        last &&
+        now - last.time < DOUBLE_TAP_MS &&
+        Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < DOUBLE_TAP_PX
+      ) {
+        this._lastTapAt = null;
+        this._toggleZoomAt(ev.clientX, ev.clientY);
       } else {
-        this._lastTap = now;
+        this._lastTapAt = { time: now, x: ev.clientX, y: ev.clientY };
       }
     }
+  }
+
+  _toggleZoomAt(clientX, clientY) {
+    this._lastToggle = Date.now();
+    const p = this._local(clientX, clientY);
+    this._zoomAt(p, this._scale > 1 ? 1 : DOUBLE_TAP_SCALE, true);
+  }
+
+  // Fallback: the browser's own double-click / double-tap detection.
+  _onDblClick(ev) {
+    ev.preventDefault();
+    if (Date.now() - (this._lastToggle || 0) < 600) return; // already handled
+    this._toggleZoomAt(ev.clientX, ev.clientY);
   }
 
   _onWheel(ev) {
@@ -612,6 +637,7 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$stage.addEventListener("pointermove", (e) => this._onPointerMove(e));
     this.$stage.addEventListener("pointerup", (e) => this._onPointerUp(e));
     this.$stage.addEventListener("pointercancel", (e) => this._onPointerUp(e));
+    this.$stage.addEventListener("dblclick", (e) => this._onDblClick(e));
     this.$stage.addEventListener("wheel", (e) => this._onWheel(e), { passive: false });
     this._keyHandler = (e) => this._onKey(e);
     this._locationHandler = () => this._checkLocation();
