@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 import importlib.util
+import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import types
 import unittest
 
@@ -31,6 +33,8 @@ def _load(name: str):
 _load("const")
 storage = _load("storage")
 
+WEEK = timedelta(days=7)
+
 
 class StorageTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -42,62 +46,158 @@ class StorageTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _add(self, when: datetime) -> str:
+    def _add(self, when: datetime, clip: bool = False) -> str:
         name = storage.new_filename(when)
         self.store.write(name, b"jpeg")
+        if clip:
+            self.store.recording_path(name).write_bytes(b"mp4")
         return name
+
+    @staticmethod
+    def _age(path: Path, seconds: int) -> None:
+        t = time.time() - seconds
+        os.utime(path, (t, t))
+
+    # ----- names -------------------------------------------------------
 
     def test_names(self) -> None:
         name = storage.new_filename(self.now)
         self.assertTrue(storage.is_valid_name(name))
         self.assertEqual(storage.parse_taken_at(name), self.now)
-        for bad in ("../x.jpg", "a.jpg", "20261202-200000.jpg", "20261202-200000-zzzz.jpg"):
+        self.assertEqual(storage.clip_name(name), name[:-4] + ".mp4")
+        for bad in (
+            "../x.jpg",
+            "a.jpg",
+            "20261202-200000.jpg",
+            "20261202-200000-zzzz.jpg",
+            "20261202-200000-abcd.mp4",
+        ):
             self.assertFalse(storage.is_valid_name(bad), bad)
 
-    def test_list_newest_first_and_saved(self) -> None:
-        old = self._add(self.now - timedelta(hours=2))
+    # ----- listing and saving -----------------------------------------
+
+    def test_list_newest_first_saved_and_clip(self) -> None:
+        old = self._add(self.now - timedelta(hours=2), clip=True)
         new = self._add(self.now)
         self.store.set_saved(old, True)
         files = self.store.list()
         self.assertEqual([f.name for f in files], [new, old])
         self.assertEqual([f.saved for f in files], [False, True])
+        self.assertEqual([f.has_clip for f in files], [False, True])
         self.assertTrue((self.root / "saved" / old).is_file())
+        self.assertTrue((self.root / "saved" / storage.clip_name(old)).is_file())
+
+    def test_set_saved_roundtrip_moves_clip(self) -> None:
+        name = self._add(self.now, clip=True)
+        self.assertTrue(self.store.set_saved(name, True).saved)
+        back = self.store.set_saved(name, False)
+        self.assertFalse(back.saved)
+        self.assertTrue(back.has_clip)
+        self.assertTrue((self.root / name).is_file())
+        self.assertTrue((self.root / storage.clip_name(name)).is_file())
+        self.assertIsNone(self.store.set_saved("20261202-200000-ffff.jpg", True))
+
+    # ----- deleting ----------------------------------------------------
+
+    def test_delete_removes_clip_and_blocks_traversal(self) -> None:
+        name = self._add(self.now, clip=True)
+        self.assertFalse(self.store.delete("../../etc/passwd"))
+        self.assertTrue(self.store.delete(name))
+        self.assertFalse((self.root / storage.clip_name(name)).exists())
+        self.assertFalse(self.store.delete(name))
+
+    # ----- clips finishing after the photo changed ---------------------
+
+    def test_settle_clip_normal(self) -> None:
+        name = self._add(self.now, clip=True)
+        self.assertTrue(self.store.settle_clip(name))
+        self.assertTrue(self.store.find(name).has_clip)
+
+    def test_settle_clip_photo_deleted_meanwhile(self) -> None:
+        name = self._add(self.now)
+        self.store.delete(name)
+        self.store.recording_path(name).write_bytes(b"mp4")  # recording ends
+        self.assertFalse(self.store.settle_clip(name))
+        self.assertFalse(self.store.recording_path(name).exists())
+
+    def test_settle_clip_photo_saved_meanwhile(self) -> None:
+        name = self._add(self.now)
+        self.store.set_saved(name, True)
+        self.store.recording_path(name).write_bytes(b"mp4")  # recording ends
+        self.assertTrue(self.store.settle_clip(name))
+        self.assertTrue((self.root / "saved" / storage.clip_name(name)).is_file())
+        self.assertTrue(self.store.find(name).has_clip)
+
+    def test_settle_clip_nothing_recorded(self) -> None:
+        name = self._add(self.now)
+        self.assertFalse(self.store.settle_clip(name))
+
+    # ----- cleanup -----------------------------------------------------
 
     def test_cleanup_age_and_count_keep_saved(self) -> None:
-        keep_saved = self._add(self.now - timedelta(days=30))
+        keep_saved = self._add(self.now - timedelta(days=30), clip=True)
         self.store.set_saved(keep_saved, True)
-        too_old = self._add(self.now - timedelta(days=8))
+        too_old = self._add(self.now - timedelta(days=8), clip=True)
         recent = [self._add(self.now - timedelta(minutes=m)) for m in range(5)]
-        removed = self.store.cleanup(self.now, retention_days=7, max_snapshots=3)
+        removed = self.store.cleanup(self.now, WEEK, 3)
         names = {f.name for f in self.store.list()}
         self.assertEqual(removed, 3)  # too_old + 2 over the limit
         self.assertNotIn(too_old, names)
+        self.assertFalse((self.root / storage.clip_name(too_old)).exists())
         self.assertIn(keep_saved, names)
         self.assertEqual(names - {keep_saved}, set(recent[:3]))
 
-    def test_delete_and_traversal(self) -> None:
-        name = self._add(self.now)
-        self.assertFalse(self.store.delete("../../etc/passwd"))
-        self.assertTrue(self.store.delete(name))
-        self.assertFalse(self.store.delete(name))
+    def test_cleanup_in_hours(self) -> None:
+        fresh = self._add(self.now - timedelta(hours=5))
+        old = self._add(self.now - timedelta(hours=7))
+        self.store.cleanup(self.now, timedelta(hours=6), 50)
+        names = {f.name for f in self.store.list()}
+        self.assertEqual(names, {fresh})
+        self.assertNotIn(old, names)
 
-    def test_set_saved_roundtrip(self) -> None:
-        name = self._add(self.now)
-        self.assertTrue(self.store.set_saved(name, True).saved)
-        self.assertFalse(self.store.set_saved(name, False).saved)
-        self.assertTrue((self.root / name).is_file())
-        self.assertIsNone(self.store.set_saved("20261202-200000-ffff.jpg", True))
+    def test_cleanup_skips_busy(self) -> None:
+        busy = self._add(self.now - timedelta(days=30))
+        self.store.cleanup(self.now, WEEK, 50, frozenset({busy}))
+        self.assertIsNotNone(self.store.find(busy))
+
+    def test_cleanup_leftovers(self) -> None:
+        self.store.ensure_dirs()
+        # A clip whose photo is gone, old enough -> removed.
+        orphan = self.root / "20261201-100000-aaaa.mp4"
+        orphan.write_bytes(b"mp4")
+        self._age(orphan, 7200)
+        # A recent orphan (maybe still being placed) -> kept.
+        young = self.root / "20261201-100001-bbbb.mp4"
+        young.write_bytes(b"mp4")
+        # An interrupted recording, old -> removed.
+        tmp = self.root / "20261201-100002-cccc.mp4.tmp"
+        tmp.write_bytes(b"x")
+        self._age(tmp, 7200)
+        # A recording in progress (busy) -> kept even if old.
+        busy_name = "20261201-100003-dddd.jpg"
+        busy_tmp = self.root / "20261201-100003-dddd.mp4.tmp"
+        busy_tmp.write_bytes(b"x")
+        self._age(busy_tmp, 7200)
+        self.store.cleanup(self.now, WEEK, 50, frozenset({busy_name}))
+        self.assertFalse(orphan.exists())
+        self.assertTrue(young.exists())
+        self.assertFalse(tmp.exists())
+        self.assertTrue(busy_tmp.exists())
+
+    # ----- removal of the whole camera ---------------------------------
 
     def test_remove_unsaved_keeps_saved(self) -> None:
-        a = self._add(self.now)
-        b = self._add(self.now - timedelta(minutes=1))
+        a = self._add(self.now, clip=True)
+        b = self._add(self.now - timedelta(minutes=1), clip=True)
         self.store.set_saved(b, True)
         self.store.remove_unsaved()
         self.assertFalse((self.root / a).exists())
+        self.assertFalse((self.root / storage.clip_name(a)).exists())
         self.assertTrue((self.root / "saved" / b).is_file())
+        self.assertTrue((self.root / "saved" / storage.clip_name(b)).is_file())
 
     def test_remove_unsaved_removes_empty_dirs(self) -> None:
-        self._add(self.now)
+        self._add(self.now, clip=True)
         self.store.remove_unsaved()
         self.assertFalse(self.root.exists())
 

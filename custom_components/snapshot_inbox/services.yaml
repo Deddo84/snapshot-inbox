@@ -5,6 +5,10 @@ capture:
       selector:
         config_entry:
           integration: snapshot_inbox
+    clip:
+      required: false
+      selector:
+        boolean:
 delete:
   fields:
     config_entry_id:

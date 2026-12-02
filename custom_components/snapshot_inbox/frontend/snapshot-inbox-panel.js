@@ -4,7 +4,8 @@
  * Opened from a notification as /snapshot-inbox?entry=<entry_id>&file=<name>.
  * Shows that exact snapshot full screen with pinch / wheel / double-tap zoom,
  * lets the user move to older or newer snapshots, save or delete them.
- * Images are loaded through Home Assistant signed paths: nothing is public.
+ * When a video clip was recorded with the snapshot it can be played too.
+ * Media are loaded through Home Assistant signed paths: nothing is public.
  */
 
 const STRINGS = {
@@ -22,6 +23,11 @@ const STRINGS = {
     error: "Could not load the snapshots.",
     noEntry: "This link is not valid.",
     retry: "Retry",
+    clip: "Clip",
+    photo: "Photo",
+    playClip: "Play the clip",
+    recording: "Recording the clip…",
+    clipError: "Could not play the clip.",
   },
   it: {
     close: "Chiudi",
@@ -37,6 +43,11 @@ const STRINGS = {
     error: "Impossibile caricare le foto.",
     noEntry: "Questo link non è valido.",
     retry: "Riprova",
+    clip: "Clip",
+    photo: "Foto",
+    playClip: "Guarda la clip",
+    recording: "Clip in registrazione…",
+    clipError: "Impossibile riprodurre la clip.",
   },
 };
 
@@ -47,6 +58,8 @@ const ICONS = {
   bookmark: "M17,3H7A2,2 0 0,0 5,5V21L12,18L19,21V5C19,3.89 18.1,3 17,3Z",
   bookmarkOutline: "M17,18L12,15.82L7,18V5H17M17,3H7A2,2 0 0,0 5,5V21L12,18L19,21V5C19,3.89 18.1,3 17,3Z",
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
+  play: "M8,5.14V19.14L19,12.14L8,5.14Z",
+  photo: "M8.5,13.5L11,16.5L14.5,12L19,18H5M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19Z",
 };
 
 const MIN_SCALE = 1;
@@ -57,6 +70,8 @@ const DOUBLE_TAP_MS = 400;
 const DOUBLE_TAP_PX = 40;
 const DELETE_CONFIRM_MS = 4000;
 const LOAD_RETRIES = 4;
+const PENDING_POLL_MS = 3000;
+const PENDING_POLL_MAX_MS = 180000;
 
 const icon = (path) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -78,6 +93,9 @@ class SnapshotInboxPanel extends HTMLElement {
     this._lastTapAt = null;
     this._lastToggle = 0;
     this._deleteArmed = false;
+    this._videoMode = false;
+    this._pollTimer = null;
+    this._pollStarted = 0;
   }
 
   set hass(hass) {
@@ -165,9 +183,11 @@ class SnapshotInboxPanel extends HTMLElement {
     if (index !== this._index) this._imgRetried = false;
     this._index = index;
     this._deleteArmed = false;
+    this._exitVideo();
     this._resetZoom();
     const snap = this._snapshots[index];
     this._updateChrome();
+    this._schedulePendingPoll();
     this._syncUrl(snap.file);
     this.$msg.hidden = true;
     this.$img.classList.add("loading");
@@ -183,6 +203,84 @@ class SnapshotInboxPanel extends HTMLElement {
       const s = this._snapshots[n];
       if (s) this._signedUrl(s.path).then((u) => (new Image().src = u)).catch(() => {});
     }
+  }
+
+  /* ---------- clips ---------- */
+
+  async _playClip() {
+    const snap = this._snapshots[this._index];
+    if (!snap?.clip_path) return;
+    try {
+      const url = await this._signedUrl(snap.clip_path);
+      if (this._snapshots[this._index] !== snap) return;
+      this._videoMode = true;
+      this.$player.hidden = false;
+      this.$video.src = url;
+      await this.$video.play().catch(() => {});
+    } catch (err) {
+      this._toast(this._t("clipError"));
+      this._exitVideo();
+    }
+    this._updateChrome();
+  }
+
+  _exitVideo() {
+    if (!this.$video) return;
+    this._videoMode = false;
+    this.$video.pause();
+    this.$video.removeAttribute("src");
+    this.$video.load();
+    this.$player.hidden = true;
+  }
+
+  _toggleClip() {
+    if (this._videoMode) {
+      this._exitVideo();
+      this._updateChrome();
+    } else {
+      this._playClip();
+    }
+  }
+
+  // While a clip is being recorded, ask the server again every few seconds.
+  _schedulePendingPoll() {
+    const pending = this._snapshots.some((s) => s.clip_pending);
+    if (!pending) {
+      clearTimeout(this._pollTimer);
+      this._pollTimer = null;
+      this._pollStarted = 0;
+      return;
+    }
+    if (this._pollTimer) return;
+    if (!this._pollStarted) this._pollStarted = Date.now();
+    if (Date.now() - this._pollStarted > PENDING_POLL_MAX_MS) return;
+    this._pollTimer = setTimeout(() => {
+      this._pollTimer = null;
+      this._refreshPending();
+    }, PENDING_POLL_MS);
+  }
+
+  async _refreshPending() {
+    if (!this.isConnected) return;
+    let result;
+    try {
+      result = await this._hass.callWS({
+        type: "snapshot_inbox/list",
+        entry_id: this._entry,
+      });
+    } catch (err) {
+      this._schedulePendingPoll();
+      return;
+    }
+    const fresh = new Map(result.snapshots.map((s) => [s.file, s]));
+    this._snapshots = this._snapshots
+      .filter((s) => fresh.has(s.file))
+      .map((s) => fresh.get(s.file));
+    if (this._index >= this._snapshots.length) {
+      this._index = Math.max(0, this._snapshots.length - 1);
+    }
+    this._updateChrome();
+    this._schedulePendingPoll();
   }
 
   _syncUrl(file) {
@@ -235,6 +333,7 @@ class SnapshotInboxPanel extends HTMLElement {
       this._toast(this._t("error"));
       return;
     }
+    this._exitVideo();
     this._snapshots.splice(this._index, 1);
     if (!this._snapshots.length) {
       this.$img.removeAttribute("src");
@@ -264,6 +363,10 @@ class SnapshotInboxPanel extends HTMLElement {
   }
 
   _applyTransform(animate = false) {
+    if (this.$badge) {
+      const snap = this._snapshots[this._index];
+      this.$badge.hidden = !snap?.clip_path || this._videoMode || this._scale > 1;
+    }
     this.$img.classList.toggle("animate", animate);
     this.$img.style.transform = `translate(${this._tx}px, ${this._ty}px) scale(${this._scale})`;
   }
@@ -440,7 +543,12 @@ class SnapshotInboxPanel extends HTMLElement {
   _onKey(ev) {
     if (ev.key === "ArrowLeft") this._step(-1);
     else if (ev.key === "ArrowRight") this._step(1);
-    else if (ev.key === "Escape") this._close();
+    else if (ev.key === "Escape") {
+      if (this._videoMode) {
+        this._exitVideo();
+        this._updateChrome();
+      } else this._close();
+    }
   }
 
   /* ---------- UI ---------- */
@@ -479,6 +587,14 @@ class SnapshotInboxPanel extends HTMLElement {
       this._deleteArmed ? this._t("confirmDelete") : this._t("delete")
     }</span>`;
     this.$delete.classList.toggle("armed", this._deleteArmed);
+    const hasClip = Boolean(snap?.clip_path);
+    this.$clip.hidden = !hasClip;
+    this.$clip.innerHTML = `${icon(this._videoMode ? ICONS.photo : ICONS.play)}<span>${
+      this._videoMode ? this._t("photo") : this._t("clip")
+    }</span>`;
+    this.$clip.title = this._videoMode ? this._t("photo") : this._t("playClip");
+    this.$badge.hidden = !hasClip || this._videoMode || this._scale > 1;
+    this.$chip.hidden = !snap?.clip_pending;
   }
 
   _message(text, withRetry = false) {
@@ -614,12 +730,69 @@ class SnapshotInboxPanel extends HTMLElement {
           z-index: 3;
         }
         .toast.show { opacity: 1; }
+        .badge {
+          position: absolute;
+          left: 50%;
+          top: 50%;
+          transform: translate(-50%, -50%);
+          width: 72px;
+          height: 72px;
+          min-width: 0;
+          padding: 0;
+          border-radius: 50%;
+          justify-content: center;
+          background: rgba(0,0,0,0.55);
+          border: 2px solid rgba(255,255,255,0.85);
+          z-index: 1;
+        }
+        .badge svg { width: 36px; height: 36px; margin-left: 4px; }
+        .badge[hidden], #clip[hidden], .chip[hidden], .player[hidden] { display: none; }
+        .chip {
+          position: absolute;
+          top: calc(max(8px, env(safe-area-inset-top)) + 60px);
+          left: 50%;
+          transform: translateX(-50%);
+          padding: 6px 12px;
+          border-radius: 16px;
+          background: rgba(0,0,0,0.6);
+          font-size: 13px;
+          z-index: 2;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          white-space: nowrap;
+        }
+        .chip::before {
+          content: "";
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #f44336;
+          animation: blink 1s infinite;
+        }
+        @keyframes blink { 50% { opacity: 0.2; } }
+        .player {
+          position: absolute;
+          left: 0;
+          right: 0;
+          top: calc(max(8px, env(safe-area-inset-top)) + 60px);
+          bottom: calc(max(12px, env(safe-area-inset-bottom)) + 64px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: #000;
+          z-index: 1;
+        }
+        video { max-width: 100%; max-height: 100%; background: #000; }
         @media (max-width: 420px) {
           .bottom button span { display: none; }
           .bottom button { padding: 0; justify-content: center; }
         }
       </style>
       <div class="stage" id="stage"><img id="img" alt="" /></div>
+      <button class="badge" id="badge" hidden title="${this._t("playClip")}" aria-label="${this._t("playClip")}">${icon(ICONS.play)}</button>
+      <div class="player" id="player" hidden><video id="video" playsinline controls preload="metadata"></video></div>
+      <div class="chip" id="chip" hidden>${this._t("recording")}</div>
       <div class="msg" id="msg" hidden></div>
       <div class="bar top">
         <button class="icon" id="close" title="${this._t("close")}" aria-label="${this._t("close")}">${icon(ICONS.close)}</button>
@@ -628,6 +801,7 @@ class SnapshotInboxPanel extends HTMLElement {
       <div class="bar bottom">
         <button class="icon" id="prev" title="${this._t("previous")}" aria-label="${this._t("previous")}">${icon(ICONS.left)}</button>
         <div class="actions">
+          <button id="clip" hidden></button>
           <button id="save"></button>
           <button id="delete"></button>
         </div>
@@ -646,6 +820,20 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$save = $("save");
     this.$delete = $("delete");
     this.$toast = $("toast");
+    this.$clip = $("clip");
+    this.$badge = $("badge");
+    this.$chip = $("chip");
+    this.$player = $("player");
+    this.$video = $("video");
+    this.$clip.addEventListener("click", () => this._toggleClip());
+    this.$badge.addEventListener("click", () => this._playClip());
+    this.$video.addEventListener("error", () => {
+      if (this._videoMode && this.$video.getAttribute("src")) {
+        this._toast(this._t("clipError"));
+        this._exitVideo();
+        this._updateChrome();
+      }
+    });
 
     this.$img.addEventListener("load", () => {
       this.$img.classList.remove("loading");
@@ -702,10 +890,14 @@ class SnapshotInboxPanel extends HTMLElement {
 
   disconnectedCallback() {
     this._listen(false);
+    clearTimeout(this._pollTimer);
+    this._pollTimer = null;
+    if (this.$video) this.$video.pause();
   }
 
   connectedCallback() {
     this._listen(true);
+    if (this._started) this._schedulePendingPoll();
     this._checkLocation();
   }
 }

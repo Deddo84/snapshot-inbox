@@ -2,6 +2,9 @@
 
 Pure, blocking file-system helpers. Call them from the executor
 (hass.async_add_executor_job), never from the event loop.
+
+Every event is a photo ``<stem>.jpg`` and, optionally, a video clip
+``<stem>.mp4`` next to it. Both always move and disappear together.
 """
 
 from __future__ import annotations
@@ -11,8 +14,9 @@ from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import secrets
+import time
 
-from .const import FILENAME_RE, SAVED_SUBDIR
+from .const import CLIP_SUFFIX, FILENAME_RE, ORPHAN_GRACE_SECONDS, SAVED_SUBDIR
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +26,7 @@ class SnapshotFile:
     name: str
     saved: bool
     taken_at: datetime  # naive local time parsed from the file name
+    has_clip: bool = False
 
 
 def parse_taken_at(name: str) -> datetime:
@@ -35,8 +40,13 @@ def new_filename(now: datetime) -> str:
 
 
 def is_valid_name(name: str) -> bool:
-    """Return True if ``name`` is a file name this integration created."""
+    """Return True if ``name`` is a photo file name this integration created."""
     return bool(FILENAME_RE.fullmatch(name))
+
+
+def clip_name(name: str) -> str:
+    """Return the clip file name that belongs to a photo."""
+    return name[: -len(".jpg")] + CLIP_SUFFIX
 
 
 class SnapshotStore:
@@ -47,82 +57,159 @@ class SnapshotStore:
         self.root = root
         self.saved_dir = root / SAVED_SUBDIR
 
+    # ----- paths -------------------------------------------------------
+
+    def folder(self, saved: bool) -> Path:
+        """Folder of saved or unsaved snapshots."""
+        return self.saved_dir if saved else self.root
+
+    def path_of(self, snap: SnapshotFile) -> Path:
+        """Return the on-disk path of a snapshot's photo."""
+        return self.folder(snap.saved) / snap.name
+
+    def clip_path_of(self, snap: SnapshotFile) -> Path:
+        """Return the on-disk path of a snapshot's clip (may not exist)."""
+        return self.folder(snap.saved) / clip_name(snap.name)
+
+    def recording_path(self, name: str) -> Path:
+        """Where a new clip for ``name`` is recorded."""
+        return self.root / clip_name(name)
+
+    # ----- basic operations -------------------------------------------
+
     def ensure_dirs(self) -> None:
         """Create the folders if they do not exist."""
         self.saved_dir.mkdir(parents=True, exist_ok=True)
 
     def write(self, name: str, content: bytes) -> None:
-        """Write a new snapshot atomically."""
+        """Write a new photo atomically."""
         self.ensure_dirs()
         tmp = self.root / f".{name}.tmp"
         tmp.write_bytes(content)
         os.replace(tmp, self.root / name)
 
-    def _scan(self, folder: Path, saved: bool) -> list[SnapshotFile]:
+    def _scan(self, saved: bool) -> list[SnapshotFile]:
+        folder = self.folder(saved)
         if not folder.is_dir():
             return []
+        names = {entry.name for entry in folder.iterdir() if entry.is_file()}
         return [
-            SnapshotFile(entry.name, saved, parse_taken_at(entry.name))
-            for entry in folder.iterdir()
-            if entry.is_file() and is_valid_name(entry.name)
+            SnapshotFile(name, saved, parse_taken_at(name), clip_name(name) in names)
+            for name in names
+            if is_valid_name(name)
         ]
 
     def list(self) -> list[SnapshotFile]:
         """Return all snapshots, newest first."""
-        files = self._scan(self.root, False) + self._scan(self.saved_dir, True)
+        files = self._scan(False) + self._scan(True)
         return sorted(files, key=lambda f: f.name, reverse=True)
 
     def find(self, name: str) -> SnapshotFile | None:
         """Return the snapshot called ``name``, if it exists."""
         if not is_valid_name(name):
             return None
-        if (self.root / name).is_file():
-            return SnapshotFile(name, False, parse_taken_at(name))
-        if (self.saved_dir / name).is_file():
-            return SnapshotFile(name, True, parse_taken_at(name))
+        for saved in (False, True):
+            folder = self.folder(saved)
+            if (folder / name).is_file():
+                has_clip = (folder / clip_name(name)).is_file()
+                return SnapshotFile(name, saved, parse_taken_at(name), has_clip)
         return None
 
-    def path_of(self, snap: SnapshotFile) -> Path:
-        """Return the on-disk path of a snapshot."""
-        return (self.saved_dir if snap.saved else self.root) / snap.name
+    def _unlink_pair(self, snap: SnapshotFile) -> None:
+        self.path_of(snap).unlink(missing_ok=True)
+        self.clip_path_of(snap).unlink(missing_ok=True)
 
     def delete(self, name: str) -> bool:
-        """Delete a snapshot (saved or not). Return True if it existed."""
+        """Delete a snapshot and its clip. Return True if it existed."""
         snap = self.find(name)
         if snap is None:
             return False
-        self.path_of(snap).unlink(missing_ok=True)
+        self._unlink_pair(snap)
         return True
 
     def set_saved(self, name: str, saved: bool) -> SnapshotFile | None:
-        """Move a snapshot in or out of the saved folder."""
+        """Move a snapshot (and its clip) in or out of the saved folder."""
         snap = self.find(name)
         if snap is None:
             return None
         if snap.saved == saved:
             return snap
         self.ensure_dirs()
-        target = SnapshotFile(name, saved, snap.taken_at)
+        target = SnapshotFile(name, saved, snap.taken_at, snap.has_clip)
         os.replace(self.path_of(snap), self.path_of(target))
+        if snap.has_clip:
+            os.replace(self.clip_path_of(snap), self.clip_path_of(target))
         return target
 
-    def cleanup(self, now: datetime, retention_days: int, max_snapshots: int) -> int:
+    def settle_clip(self, name: str) -> bool:
+        """Put a just-recorded clip next to its photo.
+
+        Called when a recording ends. If the photo was deleted meanwhile,
+        the clip is removed; if it was saved meanwhile, the clip follows it.
+        Returns True if the clip is now available.
+        """
+        recorded = self.recording_path(name)
+        if not recorded.is_file():
+            return False
+        snap = self.find(name)
+        if snap is None:
+            recorded.unlink(missing_ok=True)
+            return False
+        if snap.saved:
+            os.replace(recorded, self.saved_dir / clip_name(name))
+        return True
+
+    # ----- cleanup -----------------------------------------------------
+
+    def cleanup(
+        self,
+        now: datetime,
+        retention: timedelta,
+        max_snapshots: int,
+        busy: frozenset[str] = frozenset(),
+    ) -> int:
         """Delete unsaved snapshots that are too old or over the limit.
 
         ``now`` must be naive local time, like the names. Saved snapshots
-        are never deleted. Returns the number of files removed.
+        are never deleted. Clips are deleted with their photo. Leftover
+        files (clips without a photo, interrupted recordings) older than an
+        hour are removed too. Names in ``busy`` (recording right now) are
+        never touched. Returns the number of snapshots removed.
         """
-        unsaved = [f for f in self.list() if not f.saved]  # newest first
-        cutoff = now - timedelta(days=retention_days)
+        unsaved = [f for f in self._scan(False)]
+        unsaved.sort(key=lambda f: f.name, reverse=True)  # newest first
+        cutoff = now - retention
         removed = 0
         for index, snap in enumerate(unsaved):
+            if snap.name in busy:
+                continue
             if index >= max_snapshots or snap.taken_at < cutoff:
-                (self.root / snap.name).unlink(missing_ok=True)
+                self._unlink_pair(snap)
                 removed += 1
-        # Leftover temp files from an interrupted write.
-        for tmp in self.root.glob(".*.tmp"):
-            tmp.unlink(missing_ok=True)
+        self._remove_leftovers(busy)
         return removed
+
+    def _remove_leftovers(self, busy: frozenset[str]) -> None:
+        limit = time.time() - ORPHAN_GRACE_SECONDS
+        busy_clips = {clip_name(n) for n in busy}
+        for folder in (self.root, self.saved_dir):
+            if not folder.is_dir():
+                continue
+            names = {e.name for e in folder.iterdir() if e.is_file()}
+            for name in names:
+                path = folder / name
+                stale = path.stat().st_mtime < limit
+                if name.startswith(".") and name.endswith(".tmp"):
+                    # Interrupted photo write.
+                    path.unlink(missing_ok=True)
+                elif name.endswith(CLIP_SUFFIX + ".tmp"):
+                    # Interrupted recording.
+                    if stale and name[: -len(".tmp")] not in busy_clips:
+                        path.unlink(missing_ok=True)
+                elif name.endswith(CLIP_SUFFIX):
+                    photo = name[: -len(CLIP_SUFFIX)] + ".jpg"
+                    if photo not in names and name not in busy_clips and stale:
+                        path.unlink(missing_ok=True)
 
     def remove_unsaved(self) -> None:
         """Delete unsaved snapshots (used when the entry is removed).
@@ -130,11 +217,13 @@ class SnapshotStore:
         Saved snapshots are kept: the user chose to keep them. Empty
         folders are removed.
         """
-        for snap in self.list():
-            if not snap.saved:
-                self.path_of(snap).unlink(missing_ok=True)
-        for tmp in self.root.glob(".*.tmp"):
-            tmp.unlink(missing_ok=True)
+        for snap in self._scan(False):
+            self._unlink_pair(snap)
+        for path in list(self.root.glob("*")) if self.root.is_dir() else []:
+            if path.is_file() and (
+                path.name.endswith(".tmp") or path.name.endswith(CLIP_SUFFIX)
+            ):
+                path.unlink(missing_ok=True)
         for folder in (self.saved_dir, self.root):
             if folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()

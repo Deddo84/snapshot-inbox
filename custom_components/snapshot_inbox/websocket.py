@@ -10,20 +10,28 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 
-from .data import get_loaded_entry, media_url
+from .data import SnapshotInboxConfigEntry, clip_url, get_loaded_entry, media_url
 from .storage import SnapshotFile
 
 
-def _serialize(entry_id: str, snap: SnapshotFile) -> dict[str, Any]:
+def _serialize(entry: SnapshotInboxConfigEntry, snap: SnapshotFile) -> dict[str, Any]:
+    recording = snap.name in entry.runtime_data.recording
     return {
         "file": snap.name,
         "saved": snap.saved,
         "taken_at": snap.taken_at.isoformat(),
-        "path": media_url(entry_id, snap),
+        "path": media_url(entry.entry_id, snap),
+        # A clip is offered only once it is complete.
+        "clip_path": clip_url(entry.entry_id, snap)
+        if snap.has_clip and not recording
+        else None,
+        "clip_pending": recording,
     }
 
 
-def _entry_or_error(hass, connection, msg):
+def _entry_or_error(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> SnapshotInboxConfigEntry | None:
     try:
         return get_loaded_entry(hass, msg["entry_id"])
     except ServiceValidationError as err:
@@ -47,7 +55,7 @@ async def ws_list(
         {
             "title": entry.title,
             "camera": entry.runtime_data.camera,
-            "snapshots": [_serialize(entry.entry_id, f) for f in files],
+            "snapshots": [_serialize(entry, f) for f in files],
         },
     )
 
@@ -63,7 +71,7 @@ async def ws_list(
 async def ws_delete(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
 ) -> None:
-    """Delete one snapshot."""
+    """Delete one snapshot and its clip."""
     if (entry := _entry_or_error(hass, connection, msg)) is None:
         return
     found = await hass.async_add_executor_job(
@@ -96,7 +104,7 @@ async def ws_set_saved(
     if snap is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Snapshot not found")
         return
-    connection.send_result(msg["id"], _serialize(entry.entry_id, snap))
+    connection.send_result(msg["id"], _serialize(entry, snap))
 
 
 @callback

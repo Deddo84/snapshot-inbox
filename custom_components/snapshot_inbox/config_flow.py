@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -13,37 +14,101 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from .const import (
     CONF_CAMERA,
+    CONF_CLIP_DURATION,
+    CONF_CLIP_LOOKBACK,
+    CONF_CLIP_SECTION,
     CONF_MAX_SNAPSHOTS,
-    CONF_RETENTION_DAYS,
+    CONF_RECORD_CLIP,
+    CONF_RETENTION,
+    DEFAULT_CLIP_DURATION,
+    DEFAULT_CLIP_LOOKBACK,
     DEFAULT_MAX_SNAPSHOTS,
-    DEFAULT_RETENTION_DAYS,
+    DEFAULT_RECORD_CLIP,
+    DEFAULT_RETENTION,
     DOMAIN,
+    MAX_CLIP_DURATION,
+    MAX_CLIP_LOOKBACK,
+    MIN_CLIP_DURATION,
 )
+from .data import get_options
 
 
-def _options_schema(retention_days: int, max_snapshots: int) -> vol.Schema:
+def _timedelta_to_duration(delta: timedelta) -> dict[str, int]:
+    minutes = int(delta.total_seconds() // 60)
+    days, minutes = divmod(minutes, 24 * 60)
+    hours, minutes = divmod(minutes, 60)
+    return {"days": days, "hours": hours, "minutes": minutes}
+
+
+def _number(min_value: int, max_value: int, unit: str | None = None) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=min_value,
+            max=max_value,
+            step=1,
+            mode=selector.NumberSelectorMode.BOX,
+            unit_of_measurement=unit,
+        )
+    )
+
+
+def _options_schema(entry: ConfigEntry | None) -> vol.Schema:
+    if entry is not None:
+        opts = get_options(entry)
+        retention = _timedelta_to_duration(opts.retention)
+        max_snapshots = opts.max_snapshots
+        record_clip = opts.record_clip
+        clip_duration = opts.clip_duration
+        clip_lookback = opts.clip_lookback
+    else:
+        retention = DEFAULT_RETENTION
+        max_snapshots = DEFAULT_MAX_SNAPSHOTS
+        record_clip = DEFAULT_RECORD_CLIP
+        clip_duration = DEFAULT_CLIP_DURATION
+        clip_lookback = DEFAULT_CLIP_LOOKBACK
+
     return vol.Schema(
         {
-            vol.Required(CONF_RETENTION_DAYS, default=retention_days): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1,
-                    max=365,
-                    step=1,
-                    mode=selector.NumberSelectorMode.BOX,
-                    unit_of_measurement="d",
-                )
+            vol.Required(CONF_RETENTION, default=retention): selector.DurationSelector(
+                selector.DurationSelectorConfig(enable_day=True)
             ),
-            vol.Required(CONF_MAX_SNAPSHOTS, default=max_snapshots): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1, max=1000, step=1, mode=selector.NumberSelectorMode.BOX
-                )
+            vol.Required(CONF_MAX_SNAPSHOTS, default=max_snapshots): _number(1, 1000),
+            vol.Required(CONF_CLIP_SECTION): section(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_RECORD_CLIP, default=record_clip
+                        ): selector.BooleanSelector(),
+                        vol.Required(
+                            CONF_CLIP_DURATION, default=clip_duration
+                        ): _number(MIN_CLIP_DURATION, MAX_CLIP_DURATION, "s"),
+                        vol.Required(
+                            CONF_CLIP_LOOKBACK, default=clip_lookback
+                        ): _number(0, MAX_CLIP_LOOKBACK, "s"),
+                    }
+                ),
+                {"collapsed": not record_clip},
             ),
         }
     )
+
+
+def _clean_options(user_input: dict[str, Any]) -> dict[str, Any]:
+    clip = user_input.get(CONF_CLIP_SECTION) or {}
+    return {
+        CONF_RETENTION: user_input[CONF_RETENTION],
+        CONF_MAX_SNAPSHOTS: int(user_input[CONF_MAX_SNAPSHOTS]),
+        CONF_CLIP_SECTION: {
+            CONF_RECORD_CLIP: bool(clip.get(CONF_RECORD_CLIP, DEFAULT_RECORD_CLIP)),
+            CONF_CLIP_DURATION: int(clip.get(CONF_CLIP_DURATION, DEFAULT_CLIP_DURATION)),
+            CONF_CLIP_LOOKBACK: int(clip.get(CONF_CLIP_LOOKBACK, DEFAULT_CLIP_LOOKBACK)),
+        },
+    }
 
 
 class SnapshotInboxConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -64,10 +129,12 @@ class SnapshotInboxConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(
                 title=title,
                 data={CONF_CAMERA: camera},
-                options={
-                    CONF_RETENTION_DAYS: DEFAULT_RETENTION_DAYS,
-                    CONF_MAX_SNAPSHOTS: DEFAULT_MAX_SNAPSHOTS,
-                },
+                options=_clean_options(
+                    {
+                        CONF_RETENTION: DEFAULT_RETENTION,
+                        CONF_MAX_SNAPSHOTS: DEFAULT_MAX_SNAPSHOTS,
+                    }
+                ),
             )
 
         return self.async_show_form(
@@ -89,24 +156,14 @@ class SnapshotInboxConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class SnapshotInboxOptionsFlow(OptionsFlow):
-    """Cleanup rules."""
+    """Cleanup rules and video clips."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Edit the cleanup rules."""
+        """Edit the options."""
         if user_input is not None:
-            return self.async_create_entry(
-                data={
-                    CONF_RETENTION_DAYS: int(user_input[CONF_RETENTION_DAYS]),
-                    CONF_MAX_SNAPSHOTS: int(user_input[CONF_MAX_SNAPSHOTS]),
-                }
-            )
-        options = self.config_entry.options
+            return self.async_create_entry(data=_clean_options(user_input))
         return self.async_show_form(
-            step_id="init",
-            data_schema=_options_schema(
-                options.get(CONF_RETENTION_DAYS, DEFAULT_RETENTION_DAYS),
-                options.get(CONF_MAX_SNAPSHOTS, DEFAULT_MAX_SNAPSHOTS),
-            ),
+            step_id="init", data_schema=_options_schema(self.config_entry)
         )

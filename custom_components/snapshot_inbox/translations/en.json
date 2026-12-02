@@ -38,20 +38,40 @@
       "init": {
         "data": {
           "max_snapshots": "Maximum snapshots",
-          "retention_days": "Keep for"
+          "retention": "Keep for"
         },
         "data_description": {
           "max_snapshots": "Older snapshots beyond this number are deleted. Saved snapshots are never deleted.",
-          "retention_days": "Snapshots older than this are deleted automatically. Saved snapshots are never deleted."
+          "retention": "Snapshots older than this are deleted automatically (minimum 10 minutes). Saved snapshots are never deleted."
         },
-        "title": "Automatic cleanup"
+        "sections": {
+          "clip": {
+            "data": {
+              "clip_duration": "Clip length",
+              "clip_lookback": "Seconds before",
+              "record_clip": "Record a clip with every snapshot"
+            },
+            "data_description": {
+              "clip_duration": "Seconds recorded after the snapshot. Approximate: the real length depends on the camera stream.",
+              "clip_lookback": "Also include up to this many seconds from before the snapshot. Works only while the camera stream is already running (for example with 'Preload stream' enabled on the camera); otherwise it is skipped.",
+              "record_clip": "Can also be turned on or off for a single capture with the action's Clip field."
+            },
+            "description": "A short video recorded with each snapshot. The notification still shows the photo immediately; the clip appears in the viewer as soon as it is ready. Uses Home Assistant's own recording, so the camera must support streaming.",
+            "name": "Video clip"
+          }
+        },
+        "title": "Snapshot Inbox options"
       }
     }
   },
   "services": {
     "capture": {
-      "description": "Takes a snapshot, stores it in the inbox and returns the image path and the viewer link to use in a notification.",
+      "description": "Takes a snapshot (and optionally a video clip), stores it in the inbox and returns the image path and the viewer link to use in a notification.",
       "fields": {
+        "clip": {
+          "description": "Record a video clip with this snapshot. If not set, the camera's option is used.",
+          "name": "Clip"
+        },
         "config_entry_id": {
           "description": "The Snapshot Inbox camera to take the snapshot from.",
           "name": "Camera"
@@ -60,7 +80,7 @@
       "name": "Capture snapshot"
     },
     "delete": {
-      "description": "Deletes a snapshot from the inbox, for example one taken for a notification that was not sent in the end.",
+      "description": "Deletes a snapshot and its clip from the inbox, for example one taken for a notification that was not sent in the end.",
       "fields": {
         "config_entry_id": {
           "description": "The Snapshot Inbox camera the snapshot belongs to.",

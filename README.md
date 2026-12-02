@@ -7,10 +7,11 @@
 
 Camera and doorbell snapshots for your Home Assistant notifications, done properly.
 
-Every notification keeps **its own** photo. Tapping it opens **that exact photo** full screen in the Home Assistant app, with pinch‑to‑zoom, and you can swipe to older or newer ones, save the ones that matter and delete the rest. Old photos are cleaned up automatically.
+Every notification keeps **its own** photo. Tapping it opens **that exact photo** full screen in the Home Assistant app, with pinch‑to‑zoom, and you can swipe to older or newer ones, save the ones that matter and delete the rest. Optionally a **short video clip** is recorded with every photo and can be played from the same viewer. Old photos and clips are cleaned up automatically.
 
 - **Private by design.** Photos are stored in your local media folder and shown through Home Assistant's own signed links. Nothing is exposed through `/local` (`www`), nothing leaves your network.
 - **No YAML setup.** Add a camera from *Settings → Devices & services*. Cleanup rules are editable from the integration options.
+- **Optional video clips.** A few seconds of video recorded with each snapshot, using Home Assistant's own recording. The notification still arrives instantly with the photo.
 - **Works with any camera entity.** Doorbells, IP cameras, Frigate, Reolink, generic cameras.
 - **Android and iOS.** The capture action returns everything a notification needs for both apps.
 - **Nothing left behind.** Removing a camera deletes its unsaved photos. Saved photos are kept until you delete them.
@@ -63,6 +64,7 @@ The action returns:
 | `image`    | Authenticated path of the photo, for the notification image. |
 | `url`      | Viewer link of this exact photo, for the tap action.         |
 | `file`     | File name of the photo.                                      |
+| `clip`     | `true` if a video clip is being recorded for this photo.     |
 | `camera`   | Camera entity used.                                          |
 | `taken_at` | Capture time (ISO 8601).                                     |
 
@@ -88,9 +90,22 @@ The action returns:
       - stop: Nobody at the door
 ```
 
+### Video clips
+
+Turn them on in the integration options (*Video clip* section):
+
+- **Record a clip with every snapshot** – on/off.
+- **Clip length** – seconds recorded after the snapshot (3–60). Approximate: the real length depends on the camera stream.
+- **Seconds before** – up to 10 seconds from *before* the snapshot. This works only while the camera stream is already running (for example with *Preload stream* enabled in the camera's settings); otherwise it is skipped.
+
+You can also override the option for a single capture with `clip: true` or `clip: false` in `snapshot_inbox.capture`.
+
+The clip is recorded in the background with Home Assistant's `camera.record`, so the camera must support streaming. The notification is not delayed: in the viewer a red *Recording the clip…* label appears and the ▶ button shows up as soon as the clip is ready. Deleting or saving a photo also deletes or saves its clip, even while it is still recording.
+
 ### The viewer
 
 - Pinch, double‑tap or mouse wheel to zoom; drag to move around.
+- ▶ plays the clip, when there is one; *Photo* goes back to the picture.
 - Swipe or use the arrows to go to newer / older photos.
 - **Save** keeps a photo forever (it is moved to a `saved` folder that cleanup never touches). Tap again to release it.
 - **Delete** asks for a second tap, then removes the photo.
@@ -101,14 +116,14 @@ The viewer is a hidden page of Home Assistant: it is not in the sidebar and open
 
 Per camera, in the integration options:
 
-- **Keep for** (default 7 days)
+- **Keep for** – days, hours and minutes (default 7 days, minimum 10 minutes)
 - **Maximum snapshots** (default 50)
 
-Cleanup runs after each capture and every hour. Saved photos are never removed.
+Cleanup runs after each capture and every hour. Clips go together with their photo. Saved photos are never removed.
 
 ## Where the files are
 
-`<media>/snapshot_inbox/<entry id>/` for recent photos and `<media>/snapshot_inbox/<entry id>/saved/` for saved ones. You can also browse them in *Media → My media*.
+`<media>/snapshot_inbox/<entry id>/` for recent photos (`.jpg`) and clips (`.mp4`), and `<media>/snapshot_inbox/<entry id>/saved/` for saved ones. You can also browse them in *Media → My media*.
 
 ## Privacy and security
 

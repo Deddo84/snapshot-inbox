@@ -38,20 +38,40 @@
       "init": {
         "data": {
           "max_snapshots": "Numero massimo di foto",
-          "retention_days": "Conserva per"
+          "retention": "Conserva per"
         },
         "data_description": {
           "max_snapshots": "Le foto più vecchie oltre questo numero vengono eliminate. Le foto salvate non vengono mai eliminate.",
-          "retention_days": "Le foto più vecchie di così vengono eliminate automaticamente. Le foto salvate non vengono mai eliminate."
+          "retention": "Le foto più vecchie di così vengono eliminate automaticamente (minimo 10 minuti). Le foto salvate non vengono mai eliminate."
         },
-        "title": "Pulizia automatica"
+        "sections": {
+          "clip": {
+            "data": {
+              "clip_duration": "Durata della clip",
+              "clip_lookback": "Secondi prima",
+              "record_clip": "Registra una clip con ogni foto"
+            },
+            "data_description": {
+              "clip_duration": "Secondi registrati dopo la foto. Indicativi: la durata reale dipende dallo stream della telecamera.",
+              "clip_lookback": "Include anche fino a questi secondi prima della foto. Funziona solo se lo stream della telecamera è già attivo (ad esempio con 'Precarica stream' attivo sulla telecamera); altrimenti viene ignorato.",
+              "record_clip": "Si può anche attivare o disattivare per una singola foto con il campo Clip dell'azione."
+            },
+            "description": "Un breve video registrato insieme a ogni foto. La notifica mostra comunque subito la foto; la clip compare nel visore appena è pronta. Usa la registrazione di Home Assistant, quindi la telecamera deve supportare lo streaming.",
+            "name": "Clip video"
+          }
+        },
+        "title": "Opzioni di Snapshot Inbox"
       }
     }
   },
   "services": {
     "capture": {
-      "description": "Scatta una foto, la conserva nella casella e restituisce il percorso dell'immagine e il link del visore da usare in una notifica.",
+      "description": "Scatta una foto (e, se vuoi, una clip video), la conserva nella casella e restituisce il percorso dell'immagine e il link del visore da usare in una notifica.",
       "fields": {
+        "clip": {
+          "description": "Registra una clip video con questa foto. Se non impostato, vale l'opzione della telecamera.",
+          "name": "Clip"
+        },
         "config_entry_id": {
           "description": "La telecamera di Snapshot Inbox da cui scattare la foto.",
           "name": "Telecamera"
@@ -60,7 +80,7 @@
       "name": "Scatta foto"
     },
     "delete": {
-      "description": "Elimina una foto dalla casella, ad esempio una scattata per una notifica che alla fine non è stata inviata.",
+      "description": "Elimina una foto e la sua clip dalla casella, ad esempio una scattata per una notifica che alla fine non è stata inviata.",
       "fields": {
         "config_entry_id": {
           "description": "La telecamera di Snapshot Inbox a cui appartiene la foto.",
