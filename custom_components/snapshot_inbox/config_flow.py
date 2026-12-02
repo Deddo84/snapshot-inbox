@@ -46,15 +46,12 @@ def _timedelta_to_duration(delta: timedelta) -> dict[str, int]:
 
 
 def _number(min_value: int, max_value: int, unit: str | None = None) -> selector.NumberSelector:
-    return selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=min_value,
-            max=max_value,
-            step=1,
-            mode=selector.NumberSelectorMode.BOX,
-            unit_of_measurement=unit,
-        )
+    config = selector.NumberSelectorConfig(
+        min=min_value, max=max_value, step=1, mode=selector.NumberSelectorMode.BOX
     )
+    if unit is not None:  # the selector rejects an empty unit
+        config["unit_of_measurement"] = unit
+    return selector.NumberSelector(config)
 
 
 def _options_schema(entry: ConfigEntry | None) -> vol.Schema:
@@ -75,7 +72,7 @@ def _options_schema(entry: ConfigEntry | None) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_RETENTION, default=retention): selector.DurationSelector(
-                selector.DurationSelectorConfig(enable_day=True)
+                selector.DurationSelectorConfig(enable_day=True, enable_second=False)
             ),
             vol.Required(CONF_MAX_SNAPSHOTS, default=max_snapshots): _number(1, 1000),
             vol.Required(CONF_CLIP_SECTION): section(

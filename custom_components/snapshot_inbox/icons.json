@@ -1,0 +1,19 @@
+{
+  "options": {
+    "step": {
+      "init": {
+        "sections": {
+          "clip": "mdi:filmstrip"
+        }
+      }
+    }
+  },
+  "services": {
+    "capture": {
+      "service": "mdi:camera"
+    },
+    "delete": {
+      "service": "mdi:image-remove"
+    }
+  }
+}
