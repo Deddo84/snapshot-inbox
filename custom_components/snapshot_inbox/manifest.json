@@ -1,0 +1,13 @@
+{
+  "domain": "snapshot_inbox",
+  "name": "Snapshot Inbox",
+  "codeowners": ["@Deddo84"],
+  "config_flow": true,
+  "dependencies": ["camera", "frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/Deddo84/snapshot-inbox",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Deddo84/snapshot-inbox/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

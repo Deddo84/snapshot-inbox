@@ -1,0 +1,107 @@
+"""WebSocket API used by the viewer page."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
+
+from .data import get_loaded_entry, media_url
+from .storage import SnapshotFile
+
+
+def _serialize(entry_id: str, snap: SnapshotFile) -> dict[str, Any]:
+    return {
+        "file": snap.name,
+        "saved": snap.saved,
+        "taken_at": snap.taken_at.isoformat(),
+        "path": media_url(entry_id, snap),
+    }
+
+
+def _entry_or_error(hass, connection, msg):
+    try:
+        return get_loaded_entry(hass, msg["entry_id"])
+    except ServiceValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
+        return None
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "snapshot_inbox/list", vol.Required("entry_id"): str}
+)
+@websocket_api.async_response
+async def ws_list(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """List the snapshots of one camera, newest first."""
+    if (entry := _entry_or_error(hass, connection, msg)) is None:
+        return
+    files = await hass.async_add_executor_job(entry.runtime_data.store.list)
+    connection.send_result(
+        msg["id"],
+        {
+            "title": entry.title,
+            "camera": entry.runtime_data.camera,
+            "snapshots": [_serialize(entry.entry_id, f) for f in files],
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "snapshot_inbox/delete",
+        vol.Required("entry_id"): str,
+        vol.Required("file"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Delete one snapshot."""
+    if (entry := _entry_or_error(hass, connection, msg)) is None:
+        return
+    found = await hass.async_add_executor_job(
+        entry.runtime_data.store.delete, msg["file"]
+    )
+    if not found:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Snapshot not found")
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "snapshot_inbox/set_saved",
+        vol.Required("entry_id"): str,
+        vol.Required("file"): str,
+        vol.Required("saved"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_saved(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Keep a snapshot forever (or release it back to automatic cleanup)."""
+    if (entry := _entry_or_error(hass, connection, msg)) is None:
+        return
+    snap = await hass.async_add_executor_job(
+        entry.runtime_data.store.set_saved, msg["file"], msg["saved"]
+    )
+    if snap is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Snapshot not found")
+        return
+    connection.send_result(msg["id"], _serialize(entry.entry_id, snap))
+
+
+@callback
+def async_setup_websocket(hass: HomeAssistant) -> None:
+    """Register the WebSocket commands."""
+    websocket_api.async_register_command(hass, ws_list)
+    websocket_api.async_register_command(hass, ws_delete)
+    websocket_api.async_register_command(hass, ws_set_saved)

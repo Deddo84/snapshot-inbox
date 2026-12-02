@@ -1,0 +1,60 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Questa telecamera è già stata aggiunta a Snapshot Inbox."
+    },
+    "step": {
+      "user": {
+        "data": {
+          "camera": "Telecamera"
+        },
+        "data_description": {
+          "camera": "Campanello, telecamera o qualsiasi entità camera di cui vuoi allegare le foto alle notifiche."
+        },
+        "description": "Scegli la telecamera. Potrai aggiungerne altre in seguito.",
+        "title": "Aggiungi una telecamera"
+      }
+    }
+  },
+  "exceptions": {
+    "capture_failed": {
+      "message": "Impossibile ottenere un'immagine da {camera}: {error}"
+    },
+    "entry_not_found": {
+      "message": "La voce Snapshot Inbox {entry_id} non esiste."
+    },
+    "entry_not_loaded": {
+      "message": "La voce Snapshot Inbox {title} non è caricata."
+    },
+    "no_local_media": {
+      "message": "In Home Assistant non è configurata una cartella multimediale 'local', quindi le foto non possono essere salvate."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "max_snapshots": "Numero massimo di foto",
+          "retention_days": "Conserva per"
+        },
+        "data_description": {
+          "max_snapshots": "Le foto più vecchie oltre questo numero vengono eliminate. Le foto salvate non vengono mai eliminate.",
+          "retention_days": "Le foto più vecchie di così vengono eliminate automaticamente. Le foto salvate non vengono mai eliminate."
+        },
+        "title": "Pulizia automatica"
+      }
+    }
+  },
+  "services": {
+    "capture": {
+      "description": "Scatta una foto, la conserva nella casella e restituisce il percorso dell'immagine e il link del visore da usare in una notifica.",
+      "fields": {
+        "config_entry_id": {
+          "description": "La telecamera di Snapshot Inbox da cui scattare la foto.",
+          "name": "Telecamera"
+        }
+      },
+      "name": "Scatta foto"
+    }
+  }
+}

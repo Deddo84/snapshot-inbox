@@ -1,0 +1,60 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This camera is already added to Snapshot Inbox."
+    },
+    "step": {
+      "user": {
+        "data": {
+          "camera": "Camera"
+        },
+        "data_description": {
+          "camera": "Doorbell, camera or any camera entity whose snapshots you want to attach to notifications."
+        },
+        "description": "Pick the camera. You can add more cameras later.",
+        "title": "Add a camera"
+      }
+    }
+  },
+  "exceptions": {
+    "capture_failed": {
+      "message": "Could not get an image from {camera}: {error}"
+    },
+    "entry_not_found": {
+      "message": "Snapshot Inbox entry {entry_id} was not found."
+    },
+    "entry_not_loaded": {
+      "message": "Snapshot Inbox entry {title} is not loaded."
+    },
+    "no_local_media": {
+      "message": "No 'local' media folder is configured in Home Assistant, so snapshots cannot be stored."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "max_snapshots": "Maximum snapshots",
+          "retention_days": "Keep for"
+        },
+        "data_description": {
+          "max_snapshots": "Older snapshots beyond this number are deleted. Saved snapshots are never deleted.",
+          "retention_days": "Snapshots older than this are deleted automatically. Saved snapshots are never deleted."
+        },
+        "title": "Automatic cleanup"
+      }
+    }
+  },
+  "services": {
+    "capture": {
+      "description": "Takes a snapshot, stores it in the inbox and returns the image path and the viewer link to use in a notification.",
+      "fields": {
+        "config_entry_id": {
+          "description": "The Snapshot Inbox camera to take the snapshot from.",
+          "name": "Camera"
+        }
+      },
+      "name": "Capture snapshot"
+    }
+  }
+}
