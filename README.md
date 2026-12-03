@@ -111,9 +111,13 @@ The clip is recorded in the background with Home Assistant's `camera.record`, so
 - **Save** keeps a photo forever (it is moved to a `saved` folder that cleanup never touches). Tap again to release it.
 - **Delete** asks for a second tap, then removes the photo.
 
+### Sharing
+
+**Share** in the viewer sends the real file (the photo, or the clip while it is playing) to WhatsApp, mail, your gallery and so on, through the phone's share sheet. Where the app or browser has no share sheet, the file is downloaded instead, so you can share it from your downloads. The file is read from Home Assistant with a short‑lived signed link; nothing is uploaded anywhere until you pick where to send it.
+
 ### The gallery
 
-*Snapshot Inbox* in the sidebar shows the photos of each camera grouped by day, newest first, in two tabs: **Recent** (handled by the cleanup) and **Saved** (kept forever). A ▶ marks photos with a clip. Tap a photo to open it in the viewer; swiping there moves through the same tab. **Delete all** (Recent tab only, tap twice to confirm) clears the recent photos at once; saved photos are never touched. With more than one camera, chips at the top switch between them.
+*Snapshot Inbox* in the sidebar shows the photos of each camera grouped by day, newest first, in two tabs: **Recent** (handled by the cleanup) and **Saved** (kept forever). A ▶ marks photos with a clip. Tap a photo to open it in the viewer (zoom, clip, save, **share**, delete); swiping there moves through the same tab. **Delete all** (Recent tab only, tap twice to confirm) clears the recent photos at once; saved photos are never touched. With more than one camera, chips at the top switch between them.
 
 Don't need it in the sidebar? Hide it like any other item: long‑press the sidebar title (or *Settings → your profile → Change the order and hide items from the sidebar*). Notifications keep opening the viewer either way.
 

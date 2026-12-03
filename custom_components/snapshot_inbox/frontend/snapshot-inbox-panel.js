@@ -38,6 +38,10 @@ const STRINGS = {
     noRecent: "No recent snapshots.",
     noSaved: "No saved snapshots yet. Open a snapshot and tap Save to keep it.",
     noCameras: "No camera is set up yet. Add one from Settings › Devices & services › Snapshot Inbox.",
+    share: "Share",
+    shareReady: "Ready: tap Share again",
+    downloading: "Download started",
+    shareError: "Could not share this file.",
     deleteAll: "Delete all",
     confirmDeleteAll: "Tap again to delete all",
     deletedAll: "Recent snapshots deleted",
@@ -69,6 +73,10 @@ const STRINGS = {
     noRecent: "Nessuna foto recente.",
     noSaved: "Nessuna foto salvata. Apri una foto e tocca Salva per tenerla.",
     noCameras: "Nessuna telecamera configurata. Aggiungila da Impostazioni › Dispositivi e servizi › Snapshot Inbox.",
+    share: "Condividi",
+    shareReady: "Pronto: tocca di nuovo Condividi",
+    downloading: "Download avviato",
+    shareError: "Impossibile condividere il file.",
     deleteAll: "Elimina tutte",
     confirmDeleteAll: "Tocca di nuovo per eliminarle tutte",
     deletedAll: "Foto recenti eliminate",
@@ -85,6 +93,7 @@ const ICONS = {
   play: "M8,5.14V19.14L19,12.14L8,5.14Z",
   photo: "M8.5,13.5L11,16.5L14.5,12L19,18H5M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19Z",
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
+  share: "M18,16.08C17.24,16.08 16.56,16.38 16.04,16.85L8.91,12.7C8.96,12.47 9,12.24 9,12C9,11.76 8.96,11.53 8.91,11.3L15.96,7.19C16.5,7.69 17.21,8 18,8A3,3 0 0,0 21,5A3,3 0 0,0 18,2A3,3 0 0,0 15,5C15,5.24 15.04,5.47 15.09,5.7L8.04,9.81C7.5,9.31 6.79,9 6,9A3,3 0 0,0 3,12A3,3 0 0,0 6,15C6.79,15 7.5,14.69 8.04,14.19L15.16,18.34C15.11,18.55 15.08,18.77 15.08,19C15.08,20.61 16.39,21.91 18,21.91C19.61,21.91 20.92,20.61 20.92,19A2.92,2.92 0 0,0 18,16.08Z",
 };
 
 const MIN_SCALE = 1;
@@ -130,6 +139,8 @@ class SnapshotInboxPanel extends HTMLElement {
     this._gallerySnaps = [];
     this._observer = null;
     this._deleteAllArmed = false;
+    this._sharing = false;
+    this._shareFile = null; // last file read for sharing, reused on a second tap
   }
 
   set hass(hass) {
@@ -507,6 +518,72 @@ class SnapshotInboxPanel extends HTMLElement {
     this._navigate(params.toString(), true);
   }
 
+  /* ---------- share ---------- */
+
+  // What is on screen: the clip while it plays, otherwise the photo.
+  _shareTarget() {
+    const snap = this._snapshots[this._index];
+    if (!snap) return null;
+    if (this._videoMode && snap.clip_path) {
+      return { path: snap.clip_path, name: snap.file.replace(/\.jpg$/, ".mp4"), type: "video/mp4" };
+    }
+    return { path: snap.path, name: snap.file, type: "image/jpeg" };
+  }
+
+  // Share the real file through the system sheet (WhatsApp, mail, gallery...)
+  // where the app supports it, otherwise download it. The file is read with
+  // a short-lived signed path; nothing is uploaded anywhere.
+  async _share() {
+    const target = this._shareTarget();
+    if (!target || this._sharing) return;
+    const cached = this._shareFile;
+    const canShareFiles = typeof navigator.share === "function" && typeof navigator.canShare === "function";
+    try {
+      if (canShareFiles && cached && cached.key === target.path) {
+        await navigator.share({ files: [cached.file] });
+        return;
+      }
+      this._sharing = true;
+      this._updateChrome();
+      const url = await this._signedUrl(target.path);
+      if (canShareFiles) {
+        const response = await fetch(url, { credentials: "same-origin" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const blob = await response.blob();
+        const file = new File([blob], target.name, { type: target.type });
+        if (navigator.canShare({ files: [file] })) {
+          this._shareFile = { key: target.path, file };
+          try {
+            await navigator.share({ files: [file] });
+          } catch (err) {
+            // The tap "expired" while downloading: the next tap shares at once.
+            if (err?.name === "NotAllowedError") this._toast(this._t("shareReady"));
+            else if (err?.name !== "AbortError") throw err;
+          }
+          return;
+        }
+      }
+      this._download(url, target.name);
+    } catch (err) {
+      if (err?.name !== "AbortError") this._toast(this._t("shareError"));
+    } finally {
+      this._sharing = false;
+      this._updateChrome();
+    }
+  }
+
+  _download(url, name) {
+    const a = document.createElement("a");
+    a.href = new URL(url, window.location.origin).href;
+    a.download = name;
+    a.rel = "noopener";
+    a.style.display = "none";
+    this.shadowRoot.appendChild(a);
+    a.click();
+    a.remove();
+    this._toast(this._t("downloading"));
+  }
+
   /* ---------- clips ---------- */
 
   async _playClip() {
@@ -880,6 +957,10 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$next.disabled = !snap || this._index >= total - 1;
     this.$save.disabled = !snap;
     this.$delete.disabled = !snap;
+    this.$share.disabled = !snap || this._sharing;
+    this.$share.innerHTML = `${icon(ICONS.share)}<span>${this._t("share")}</span>`;
+    this.$share.title = this._t("share");
+    this.$share.setAttribute("aria-label", this._t("share"));
     const saved = Boolean(snap?.saved);
     this.$save.innerHTML = `${icon(saved ? ICONS.bookmark : ICONS.bookmarkOutline)}<span>${
       saved ? this._t("saved") : this._t("save")
@@ -1268,6 +1349,7 @@ class SnapshotInboxPanel extends HTMLElement {
         <div class="actions">
           <button id="clip" hidden></button>
           <button id="save"></button>
+          <button id="share"></button>
           <button id="delete"></button>
         </div>
         <button class="icon" id="next" title="${this._t("next")}" aria-label="${this._t("next")}">${icon(ICONS.right)}</button>
@@ -1284,6 +1366,7 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$prev = $("prev");
     this.$next = $("next");
     this.$save = $("save");
+    this.$share = $("share");
     this.$delete = $("delete");
     this.$toast = $("toast");
     this.$clip = $("clip");
@@ -1340,6 +1423,7 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$prev.addEventListener("click", () => this._step(-1));
     this.$next.addEventListener("click", () => this._step(1));
     this.$save.addEventListener("click", () => this._toggleSaved());
+    this.$share.addEventListener("click", () => this._share());
     this.$delete.addEventListener("click", () => this._delete());
     this.$stage.addEventListener("pointerdown", (e) => this._onPointerDown(e));
     this.$stage.addEventListener("pointermove", (e) => this._onPointerMove(e));
