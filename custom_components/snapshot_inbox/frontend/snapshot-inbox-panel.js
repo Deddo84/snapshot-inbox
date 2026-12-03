@@ -38,6 +38,9 @@ const STRINGS = {
     noRecent: "No recent snapshots.",
     noSaved: "No saved snapshots yet. Open a snapshot and tap Save to keep it.",
     noCameras: "No camera is set up yet. Add one from Settings › Devices & services › Snapshot Inbox.",
+    deleteAll: "Delete all",
+    confirmDeleteAll: "Tap again to delete all",
+    deletedAll: "Recent snapshots deleted",
   },
   it: {
     close: "Chiudi",
@@ -66,6 +69,9 @@ const STRINGS = {
     noRecent: "Nessuna foto recente.",
     noSaved: "Nessuna foto salvata. Apri una foto e tocca Salva per tenerla.",
     noCameras: "Nessuna telecamera configurata. Aggiungila da Impostazioni › Dispositivi e servizi › Snapshot Inbox.",
+    deleteAll: "Elimina tutte",
+    confirmDeleteAll: "Tocca di nuovo per eliminarle tutte",
+    deletedAll: "Foto recenti eliminate",
   },
 };
 
@@ -123,6 +129,7 @@ class SnapshotInboxPanel extends HTMLElement {
     this._galleryTab = "recent";
     this._gallerySnaps = [];
     this._observer = null;
+    this._deleteAllArmed = false;
   }
 
   set hass(hass) {
@@ -368,6 +375,7 @@ class SnapshotInboxPanel extends HTMLElement {
       chip.textContent = entry.title;
       chip.addEventListener("click", () => {
         if (entry.entry_id === this._galleryEntry) return;
+        this._disarmDeleteAll();
         this._galleryEntry = entry.entry_id;
         this._gallerySnaps = [];
         this._renderGallery();
@@ -394,8 +402,12 @@ class SnapshotInboxPanel extends HTMLElement {
       { rootMargin: "300px" },
     );
 
-    this.$grid.textContent = "";
     const list = tab === "saved" ? saved : recent;
+    // Saved photos are never bulk-deleted: only the Recent tab has the button.
+    this.$tools.hidden = tab !== "recent" || !recent.length;
+    this._updateDeleteAll();
+
+    this.$grid.textContent = "";
     if (this._entries.length) {
       this._galleryMessage(list.length ? "" : this._t(tab === "saved" ? "noSaved" : "noRecent"));
     }
@@ -441,8 +453,45 @@ class SnapshotInboxPanel extends HTMLElement {
     img.addEventListener("load", () => tile.classList.add("ready"), { once: true });
   }
 
+  _updateDeleteAll() {
+    const count = this._gallerySnaps.filter((s) => !s.saved).length;
+    this.$deleteAll.innerHTML = `${icon(ICONS.delete)}<span>${
+      this._deleteAllArmed ? this._t("confirmDeleteAll") : `${this._t("deleteAll")} (${count})`
+    }</span>`;
+    this.$deleteAll.classList.toggle("armed", this._deleteAllArmed);
+  }
+
+  _disarmDeleteAll() {
+    clearTimeout(this._deleteAllTimer);
+    this._deleteAllArmed = false;
+    if (this.$deleteAll) this._updateDeleteAll();
+  }
+
+  async _deleteAll() {
+    if (!this._deleteAllArmed) {
+      this._deleteAllArmed = true;
+      this._updateDeleteAll();
+      clearTimeout(this._deleteAllTimer);
+      this._deleteAllTimer = setTimeout(() => this._disarmDeleteAll(), DELETE_CONFIRM_MS);
+      return;
+    }
+    this._disarmDeleteAll();
+    try {
+      await this._hass.callWS({
+        type: "snapshot_inbox/delete_recent",
+        entry_id: this._galleryEntry,
+      });
+    } catch (err) {
+      this._toast(this._t("error"));
+      return;
+    }
+    this._toast(this._t("deletedAll"));
+    await this._loadGallerySnaps();
+  }
+
   _selectTab(tab) {
     if (this._galleryTab === tab) return;
+    this._disarmDeleteAll();
     this._galleryTab = tab;
     this._renderGallery();
     this.$gallery.scrollTop = 0;
@@ -1022,6 +1071,18 @@ class SnapshotInboxPanel extends HTMLElement {
           color: var(--secondary-text-color, #aaa);
         }
         .gmsg[hidden] { display: none; }
+        .tools { display: flex; justify-content: flex-end; padding: 10px 16px 0; }
+        .tools[hidden] { display: none; }
+        .gallery .delall {
+          min-height: 36px;
+          padding: 0 14px;
+          border-radius: 18px;
+          font-size: 14px;
+          background: var(--secondary-background-color, rgba(127,127,127,0.15));
+          color: var(--error-color, #db4437);
+        }
+        .gallery .delall svg { width: 18px; height: 18px; }
+        .gallery .delall.armed { background: var(--error-color, #db4437); color: #fff; }
         .gallery .retry { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
 
         /* ----- viewer ----- */
@@ -1186,6 +1247,9 @@ class SnapshotInboxPanel extends HTMLElement {
           <button class="tab on" id="tabRecent"></button>
           <button class="tab" id="tabSaved"></button>
         </div>
+        <div class="tools" id="tools" hidden>
+          <button class="delall" id="deleteAll"></button>
+        </div>
         <div class="gmsg" id="gmsg" hidden></div>
         <div class="grid" id="grid"></div>
       </div>
@@ -1236,6 +1300,9 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$tabSaved = $("tabSaved");
     this.$gmsg = $("gmsg");
     this.$grid = $("grid");
+    this.$tools = $("tools");
+    this.$deleteAll = $("deleteAll");
+    this.$deleteAll.addEventListener("click", () => this._deleteAll());
     this.$menu.hidden = !this._narrow;
     this.$menu.addEventListener("click", () =>
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })),

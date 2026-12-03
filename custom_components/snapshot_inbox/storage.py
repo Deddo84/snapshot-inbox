@@ -146,6 +146,17 @@ class SnapshotStore:
         self._unlink_pair(snap)
         return True
 
+    def delete_unsaved(self) -> int:
+        """Delete every snapshot that is not saved (and its clip).
+
+        A clip still being recorded is removed when it ends (settle_clip).
+        Returns the number of snapshots removed.
+        """
+        unsaved = self._scan(False)
+        for snap in unsaved:
+            self._unlink_pair(snap)
+        return len(unsaved)
+
     def set_saved(self, name: str, saved: bool) -> SnapshotFile | None:
         """Move a snapshot (and its clip) in or out of the saved folder."""
         snap = self.find(name)

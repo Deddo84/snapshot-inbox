@@ -102,6 +102,22 @@ async def ws_delete(
 
 
 @websocket_api.websocket_command(
+    {vol.Required("type"): "snapshot_inbox/delete_recent", vol.Required("entry_id"): str}
+)
+@websocket_api.async_response
+async def ws_delete_recent(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Delete all the recent (not saved) snapshots of one camera."""
+    if (entry := _entry_or_error(hass, connection, msg)) is None:
+        return
+    removed = await hass.async_add_executor_job(
+        entry.runtime_data.store.delete_unsaved
+    )
+    connection.send_result(msg["id"], {"removed": removed})
+
+
+@websocket_api.websocket_command(
     {
         vol.Required("type"): "snapshot_inbox/set_saved",
         vol.Required("entry_id"): str,
@@ -131,4 +147,5 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_entries)
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_delete)
+    websocket_api.async_register_command(hass, ws_delete_recent)
     websocket_api.async_register_command(hass, ws_set_saved)

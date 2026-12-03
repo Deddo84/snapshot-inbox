@@ -195,6 +195,17 @@ class StorageTest(unittest.TestCase):
         self.assertTrue(writing.exists())
         self.assertFalse(stale.exists())
 
+    def test_delete_unsaved_keeps_saved(self) -> None:
+        a = self._add(self.now, clip=True)
+        b = self._add(self.now - timedelta(minutes=1), clip=True)
+        c = self._add(self.now - timedelta(minutes=2))
+        self.store.set_saved(b, True)
+        self.assertEqual(self.store.delete_unsaved(), 2)
+        self.assertEqual([f.name for f in self.store.list()], [b])
+        self.assertFalse((self.root / storage.clip_name(a)).exists())
+        self.assertFalse((self.root / c).exists())
+        self.assertTrue((self.root / "saved" / storage.clip_name(b)).is_file())
+
     # ----- rename of the camera folder ---------------------------------
 
     def test_move_to_renames_everything(self) -> None:
