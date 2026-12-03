@@ -40,7 +40,7 @@ const STRINGS = {
     noCameras: "No camera is set up yet. Add one from Settings › Devices & services › Snapshot Inbox.",
     share: "Share",
     shareReady: "Ready: tap Share again",
-    downloading: "Download started",
+    downloading: "Downloaded: open it from the notification to send it",
     shareError: "Could not share this file.",
     deleteAll: "Delete all",
     confirmDeleteAll: "Tap again to delete all",
@@ -75,7 +75,7 @@ const STRINGS = {
     noCameras: "Nessuna telecamera configurata. Aggiungila da Impostazioni › Dispositivi e servizi › Snapshot Inbox.",
     share: "Condividi",
     shareReady: "Pronto: tocca di nuovo Condividi",
-    downloading: "Download avviato",
+    downloading: "Scaricato: aprilo dalla notifica per inviarlo",
     shareError: "Impossibile condividere il file.",
     deleteAll: "Elimina tutte",
     confirmDeleteAll: "Tocca di nuovo per eliminarle tutte",
@@ -581,7 +581,7 @@ class SnapshotInboxPanel extends HTMLElement {
     this.shadowRoot.appendChild(a);
     a.click();
     a.remove();
-    this._toast(this._t("downloading"));
+    this._toast(this._t("downloading"), 4500);
   }
 
   /* ---------- clips ---------- */
@@ -1000,11 +1000,11 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$img.classList.remove("loading");
   }
 
-  _toast(text) {
+  _toast(text, duration = 2200) {
     this.$toast.textContent = text;
     this.$toast.classList.add("show");
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => this.$toast.classList.remove("show"), 2200);
+    this._toastTimer = setTimeout(() => this.$toast.classList.remove("show"), duration);
   }
 
   _render() {
@@ -1249,6 +1249,10 @@ class SnapshotInboxPanel extends HTMLElement {
           left: 50%;
           bottom: 96px;
           transform: translateX(-50%);
+          width: max-content;
+          max-width: calc(100% - 32px);
+          box-sizing: border-box;
+          text-align: center;
           padding: 10px 16px;
           border-radius: 20px;
           background: rgba(50,50,50,0.95);
@@ -1313,7 +1317,8 @@ class SnapshotInboxPanel extends HTMLElement {
           z-index: 1;
         }
         video { max-width: 100%; max-height: 100%; background: #000; }
-        @media (max-width: 420px) {
+        /* Labels only where four of them fit with the arrows. */
+        @media (max-width: 560px) {
           .bottom button span { display: none; }
           .bottom button { padding: 0; justify-content: center; }
         }

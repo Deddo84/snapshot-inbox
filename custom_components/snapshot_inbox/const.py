@@ -6,7 +6,7 @@ import re
 from typing import Final
 
 DOMAIN: Final = "snapshot_inbox"
-VERSION: Final = "0.4.2"
+VERSION: Final = "0.4.3"
 
 CONF_CAMERA: Final = "camera"
 # Name of the media folder of an entry (follows the entry title).
