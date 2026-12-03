@@ -1,10 +1,12 @@
 /*
- * Snapshot Inbox viewer panel.
+ * Snapshot Inbox panel: gallery and viewer.
  *
- * Opened from a notification as /snapshot-inbox?entry=<entry_id>&file=<name>.
- * Shows that exact snapshot full screen with pinch / wheel / double-tap zoom,
- * lets the user move to older or newer snapshots, save or delete them.
- * When a video clip was recorded with the snapshot it can be played too.
+ * /snapshot-inbox                        gallery (sidebar entry): recent and
+ *                                        saved snapshots of each camera
+ * /snapshot-inbox?entry=<id>&file=<name> viewer, as opened from a notification:
+ *                                        that exact snapshot full screen with
+ *                                        pinch / wheel / double-tap zoom,
+ *                                        older / newer, save, delete, clip.
  * Media are loaded through Home Assistant signed paths: nothing is public.
  */
 
@@ -28,6 +30,14 @@ const STRINGS = {
     playClip: "Play the clip",
     recording: "Recording the clip…",
     clipError: "Could not play the clip.",
+    menu: "Menu",
+    recent: "Recent",
+    savedTab: "Saved",
+    today: "Today",
+    yesterday: "Yesterday",
+    noRecent: "No recent snapshots.",
+    noSaved: "No saved snapshots yet. Open a snapshot and tap Save to keep it.",
+    noCameras: "No camera is set up yet. Add one from Settings › Devices & services › Snapshot Inbox.",
   },
   it: {
     close: "Chiudi",
@@ -48,6 +58,14 @@ const STRINGS = {
     playClip: "Guarda la clip",
     recording: "Clip in registrazione…",
     clipError: "Impossibile riprodurre la clip.",
+    menu: "Menu",
+    recent: "Recenti",
+    savedTab: "Salvate",
+    today: "Oggi",
+    yesterday: "Ieri",
+    noRecent: "Nessuna foto recente.",
+    noSaved: "Nessuna foto salvata. Apri una foto e tocca Salva per tenerla.",
+    noCameras: "Nessuna telecamera configurata. Aggiungila da Impostazioni › Dispositivi e servizi › Snapshot Inbox.",
   },
 };
 
@@ -60,6 +78,7 @@ const ICONS = {
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
   play: "M8,5.14V19.14L19,12.14L8,5.14Z",
   photo: "M8.5,13.5L11,16.5L14.5,12L19,18H5M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19Z",
+  menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
 };
 
 const MIN_SCALE = 1;
@@ -96,6 +115,14 @@ class SnapshotInboxPanel extends HTMLElement {
     this._videoMode = false;
     this._pollTimer = null;
     this._pollStarted = 0;
+    this._mode = null; // "gallery" | "viewer"
+    this._narrow = false;
+    this._fromGallery = false;
+    this._entries = [];
+    this._galleryEntry = null;
+    this._galleryTab = "recent";
+    this._gallerySnaps = [];
+    this._observer = null;
   }
 
   set hass(hass) {
@@ -103,7 +130,7 @@ class SnapshotInboxPanel extends HTMLElement {
     if (!this._started) {
       this._started = true;
       this._render();
-      this._load();
+      this._route();
     }
   }
 
@@ -111,10 +138,48 @@ class SnapshotInboxPanel extends HTMLElement {
     return this._hass;
   }
 
+  set narrow(value) {
+    this._narrow = Boolean(value);
+    if (this.$menu) this.$menu.hidden = !this._narrow;
+  }
+
   // Not used, but Home Assistant sets them on panels.
-  set narrow(_v) {}
   set route(_v) {}
   set panel(_v) {}
+
+  /* ---------- routing ---------- */
+
+  // Viewer when the URL names a file (notifications, gallery taps),
+  // gallery otherwise (sidebar).
+  _route() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("file")) {
+      this._setMode("viewer");
+      this._load();
+    } else {
+      this._setMode("gallery");
+      this._loadGallery(params.get("entry"));
+    }
+  }
+
+  _setMode(mode) {
+    if (this._mode === mode) return;
+    this._mode = mode;
+    this.$viewer.hidden = mode !== "viewer";
+    this.$gallery.hidden = mode !== "gallery";
+    if (mode === "gallery") {
+      this._exitVideo();
+      clearTimeout(this._pollTimer);
+      this._pollTimer = null;
+    }
+  }
+
+  _navigate(search, push = true) {
+    const url = `${window.location.pathname}${search ? `?${search}` : ""}`;
+    if (push) history.pushState(null, "", url);
+    else history.replaceState(null, "", url);
+    this._route();
+  }
 
   _t(key) {
     const lang = (this._hass?.language || "en").split("-")[0];
@@ -150,7 +215,11 @@ class SnapshotInboxPanel extends HTMLElement {
       }
     }
     this._title = result.title;
-    this._snapshots = result.snapshots;
+    // Opened from the gallery: move only through the tab it came from.
+    const view = params.get("view");
+    this._snapshots = result.snapshots.filter(
+      (s) => !view || (view === "saved") === s.saved,
+    );
     if (!this._snapshots.length) {
       this._message(this._t("empty"));
       this._updateChrome();
@@ -203,6 +272,190 @@ class SnapshotInboxPanel extends HTMLElement {
       const s = this._snapshots[n];
       if (s) this._signedUrl(s.path).then((u) => (new Image().src = u)).catch(() => {});
     }
+  }
+
+  /* ---------- gallery ---------- */
+
+  async _callWithRetry(msg) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this._hass.callWS(msg);
+      } catch (err) {
+        if (attempt >= LOAD_RETRIES) throw err;
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
+    }
+  }
+
+  async _loadGallery(wantedEntry) {
+    this._galleryMessage("");
+    let entries;
+    try {
+      entries = (await this._callWithRetry({ type: "snapshot_inbox/entries" })).entries;
+    } catch (err) {
+      this._galleryMessage(this._t("error"), true);
+      return;
+    }
+    this._entries = entries;
+    if (!entries.length) {
+      this._galleryEntry = null;
+      this._gallerySnaps = [];
+      this._renderGallery();
+      this._galleryMessage(this._t("noCameras"));
+      return;
+    }
+    const keep = wantedEntry || this._galleryEntry;
+    this._galleryEntry = entries.some((e) => e.entry_id === keep)
+      ? keep
+      : entries[0].entry_id;
+    await this._loadGallerySnaps();
+  }
+
+  async _loadGallerySnaps() {
+    const entryId = this._galleryEntry;
+    let result;
+    try {
+      result = await this._callWithRetry({ type: "snapshot_inbox/list", entry_id: entryId });
+    } catch (err) {
+      this._galleryMessage(this._t("error"), true);
+      return;
+    }
+    if (entryId !== this._galleryEntry) return; // user switched camera
+    this._gallerySnaps = result.snapshots;
+    this._renderGallery();
+  }
+
+  _galleryMessage(text, withRetry = false) {
+    if (!this.$gmsg) return;
+    this.$gmsg.textContent = "";
+    this.$gmsg.hidden = !text;
+    if (!text) return;
+    const p = document.createElement("div");
+    p.textContent = text;
+    this.$gmsg.appendChild(p);
+    if (withRetry) {
+      const b = document.createElement("button");
+      b.className = "retry";
+      b.textContent = this._t("retry");
+      b.addEventListener("click", () => {
+        this._signed.clear();
+        this._loadGallery(this._galleryEntry);
+      });
+      this.$gmsg.appendChild(b);
+    }
+  }
+
+  _dayLabel(date) {
+    const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((startOf(new Date()) - startOf(date)) / 86400000);
+    if (days === 0) return this._t("today");
+    if (days === 1) return this._t("yesterday");
+    const locale = this._hass?.locale?.language || this._hass?.language || undefined;
+    return date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
+  }
+
+  _renderGallery() {
+    const saved = this._gallerySnaps.filter((s) => s.saved);
+    const recent = this._gallerySnaps.filter((s) => !s.saved);
+    const tab = this._galleryTab;
+
+    // Camera chips (only when there is more than one camera).
+    this.$cams.textContent = "";
+    this.$cams.hidden = this._entries.length < 2;
+    for (const entry of this._entries) {
+      const chip = document.createElement("button");
+      chip.className = "cam" + (entry.entry_id === this._galleryEntry ? " on" : "");
+      chip.textContent = entry.title;
+      chip.addEventListener("click", () => {
+        if (entry.entry_id === this._galleryEntry) return;
+        this._galleryEntry = entry.entry_id;
+        this._gallerySnaps = [];
+        this._renderGallery();
+        this._loadGallerySnaps();
+      });
+      this.$cams.appendChild(chip);
+    }
+
+    this.$tabRecent.textContent = `${this._t("recent")} · ${recent.length}`;
+    this.$tabSaved.textContent = `${this._t("savedTab")} · ${saved.length}`;
+    this.$tabRecent.classList.toggle("on", tab === "recent");
+    this.$tabSaved.classList.toggle("on", tab === "saved");
+    this.$tabs.hidden = !this._entries.length;
+
+    if (this._observer) this._observer.disconnect();
+    this._observer = new IntersectionObserver(
+      (items) => {
+        for (const item of items) {
+          if (!item.isIntersecting) continue;
+          this._observer.unobserve(item.target);
+          this._fillThumb(item.target);
+        }
+      },
+      { rootMargin: "300px" },
+    );
+
+    this.$grid.textContent = "";
+    const list = tab === "saved" ? saved : recent;
+    if (this._entries.length) {
+      this._galleryMessage(list.length ? "" : this._t(tab === "saved" ? "noSaved" : "noRecent"));
+    }
+    let day = null;
+    let section = null;
+    for (const snap of list) {
+      const date = new Date(snap.taken_at);
+      const label = this._dayLabel(date);
+      if (label !== day) {
+        day = label;
+        const h = document.createElement("div");
+        h.className = "day";
+        h.textContent = label;
+        this.$grid.appendChild(h);
+        section = document.createElement("div");
+        section.className = "tiles";
+        this.$grid.appendChild(section);
+      }
+      const tile = document.createElement("button");
+      tile.className = "tile";
+      tile.dataset.path = snap.path;
+      const time = date.toLocaleTimeString(
+        this._hass?.locale?.language || this._hass?.language || undefined,
+        { hour: "2-digit", minute: "2-digit", second: "2-digit" },
+      );
+      tile.innerHTML = `<img alt="" /><span class="time">${time}</span>${
+        snap.clip_path ? `<span class="tag">${icon(ICONS.play)}</span>` : ""
+      }`;
+      tile.title = time;
+      tile.addEventListener("click", () => this._openFromGallery(snap));
+      section.appendChild(tile);
+      this._observer.observe(tile);
+    }
+  }
+
+  async _fillThumb(tile) {
+    const img = tile.querySelector("img");
+    try {
+      img.src = await this._signedUrl(tile.dataset.path);
+    } catch (err) {
+      tile.classList.add("broken");
+    }
+    img.addEventListener("load", () => tile.classList.add("ready"), { once: true });
+  }
+
+  _selectTab(tab) {
+    if (this._galleryTab === tab) return;
+    this._galleryTab = tab;
+    this._renderGallery();
+    this.$gallery.scrollTop = 0;
+  }
+
+  _openFromGallery(snap) {
+    this._fromGallery = true;
+    const params = new URLSearchParams({
+      entry: this._galleryEntry,
+      file: snap.file,
+      view: snap.saved ? "saved" : "recent",
+    });
+    this._navigate(params.toString(), true);
   }
 
   /* ---------- clips ---------- */
@@ -345,11 +598,11 @@ class SnapshotInboxPanel extends HTMLElement {
   }
 
   _close() {
-    if (window.history.length > 1) {
+    if (this._fromGallery || window.history.length > 1) {
       window.history.back();
     } else {
-      window.history.replaceState(null, "", "/");
-      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } }));
+      // Opened directly (e.g. app started by a notification): go to the gallery.
+      this._navigate("", false);
     }
   }
 
@@ -541,6 +794,7 @@ class SnapshotInboxPanel extends HTMLElement {
   }
 
   _onKey(ev) {
+    if (this._mode !== "viewer") return;
     if (ev.key === "ArrowLeft") this._step(-1);
     else if (ev.key === "ArrowRight") this._step(1);
     else if (ev.key === "Escape") {
@@ -631,13 +885,146 @@ class SnapshotInboxPanel extends HTMLElement {
           position: relative;
           height: 100%;
           min-height: 100vh;
-          background: #000;
+          background: var(--primary-background-color, #111);
           color: #fff;
           font-family: var(--ha-font-family-body, Roboto, sans-serif);
           overflow: hidden;
           -webkit-user-select: none;
           user-select: none;
         }
+        .viewer { position: absolute; inset: 0; background: #000; overflow: hidden; }
+        .viewer[hidden], .gallery[hidden] { display: none; }
+
+        /* ----- gallery (follows the Home Assistant theme) ----- */
+        .gallery {
+          position: absolute;
+          inset: 0;
+          overflow-y: auto;
+          -webkit-overflow-scrolling: touch;
+          background: var(--primary-background-color, #111);
+          color: var(--primary-text-color, #fff);
+        }
+        .ghead {
+          position: sticky;
+          top: 0;
+          z-index: 2;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          min-height: 56px;
+          padding: env(safe-area-inset-top) 12px 0;
+          padding-left: max(12px, env(safe-area-inset-left));
+          background: var(--app-header-background-color, var(--primary-color, #03a9f4));
+          color: var(--app-header-text-color, #fff);
+        }
+        .ghead h1 { margin: 0 0 0 4px; font-size: 20px; font-weight: 400; }
+        .gallery button { color: inherit; }
+        .gallery .menu { background: transparent; border-radius: 50%; padding: 0; justify-content: center; }
+        .gallery .menu[hidden] { display: none; }
+        .cams { display: flex; gap: 8px; padding: 12px 16px 0; overflow-x: auto; }
+        .cams[hidden] { display: none; }
+        .gallery .cam {
+          flex: none;
+          min-height: 34px;
+          padding: 0 14px;
+          border-radius: 17px;
+          font-size: 14px;
+          background: var(--secondary-background-color, rgba(127,127,127,0.15));
+          color: var(--primary-text-color, #fff);
+        }
+        .gallery .cam.on { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .tabs {
+          display: flex;
+          padding: 4px 8px 0;
+          border-bottom: 1px solid var(--divider-color, rgba(127,127,127,0.3));
+        }
+        .tabs[hidden] { display: none; }
+        .gallery .tab {
+          flex: 1;
+          justify-content: center;
+          min-height: 48px;
+          padding: 0 12px;
+          border-radius: 0;
+          border-bottom: 2px solid transparent;
+          background: transparent;
+          color: var(--secondary-text-color, #aaa);
+          font-size: 14px;
+          font-weight: 500;
+        }
+        .gallery .tab.on { color: var(--primary-color, #03a9f4); border-bottom-color: var(--primary-color, #03a9f4); }
+        .grid {
+          padding: 0 16px max(24px, env(safe-area-inset-bottom));
+          padding-left: max(16px, env(safe-area-inset-left));
+          padding-right: max(16px, env(safe-area-inset-right));
+        }
+        .day {
+          margin: 18px 0 8px;
+          font-size: 14px;
+          font-weight: 500;
+          color: var(--secondary-text-color, #aaa);
+        }
+        .day::first-letter { text-transform: uppercase; }
+        .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+        .gallery .tile {
+          position: relative;
+          display: block;
+          min-height: 0;
+          min-width: 0;
+          padding: 0;
+          aspect-ratio: 4 / 3;
+          border-radius: 12px;
+          overflow: hidden;
+          background: var(--secondary-background-color, rgba(127,127,127,0.15));
+        }
+        .tile img {
+          display: block;
+          width: 100%;
+          height: 100%;
+          max-width: none;
+          max-height: none;
+          object-fit: cover;
+          opacity: 0;
+          transition: opacity 0.25s;
+        }
+        .tile.ready img { opacity: 1; }
+        .tile .time {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          padding: 18px 8px 6px;
+          font-size: 12px;
+          text-align: left;
+          color: #fff;
+          background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0.65));
+        }
+        .tile .tag {
+          position: absolute;
+          top: 6px;
+          right: 6px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: 26px;
+          height: 26px;
+          border-radius: 50%;
+          background: rgba(0,0,0,0.55);
+        }
+        .tile .tag svg { width: 16px; height: 16px; fill: #fff; margin-left: 2px; }
+        .gmsg {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 16px;
+          padding: 48px 24px;
+          text-align: center;
+          font-size: 15px;
+          color: var(--secondary-text-color, #aaa);
+        }
+        .gmsg[hidden] { display: none; }
+        .gallery .retry { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+
+        /* ----- viewer ----- */
         .stage {
           position: absolute;
           inset: 0;
@@ -789,6 +1176,20 @@ class SnapshotInboxPanel extends HTMLElement {
           .bottom button { padding: 0; justify-content: center; }
         }
       </style>
+      <div class="gallery" id="gallery" hidden>
+        <div class="ghead">
+          <button class="icon menu" id="menu" hidden title="${this._t("menu")}" aria-label="${this._t("menu")}">${icon(ICONS.menu)}</button>
+          <h1>Snapshot Inbox</h1>
+        </div>
+        <div class="cams" id="cams" hidden></div>
+        <div class="tabs" id="tabs" hidden>
+          <button class="tab on" id="tabRecent"></button>
+          <button class="tab" id="tabSaved"></button>
+        </div>
+        <div class="gmsg" id="gmsg" hidden></div>
+        <div class="grid" id="grid"></div>
+      </div>
+      <div class="viewer" id="viewer" hidden>
       <div class="stage" id="stage"><img id="img" alt="" /></div>
       <button class="badge" id="badge" hidden title="${this._t("playClip")}" aria-label="${this._t("playClip")}">${icon(ICONS.play)}</button>
       <div class="player" id="player" hidden><video id="video" playsinline controls preload="metadata"></video></div>
@@ -806,6 +1207,7 @@ class SnapshotInboxPanel extends HTMLElement {
           <button id="delete"></button>
         </div>
         <button class="icon" id="next" title="${this._t("next")}" aria-label="${this._t("next")}">${icon(ICONS.right)}</button>
+      </div>
       </div>
       <div class="toast" id="toast"></div>
     `;
@@ -825,6 +1227,21 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$chip = $("chip");
     this.$player = $("player");
     this.$video = $("video");
+    this.$viewer = $("viewer");
+    this.$gallery = $("gallery");
+    this.$menu = $("menu");
+    this.$cams = $("cams");
+    this.$tabs = $("tabs");
+    this.$tabRecent = $("tabRecent");
+    this.$tabSaved = $("tabSaved");
+    this.$gmsg = $("gmsg");
+    this.$grid = $("grid");
+    this.$menu.hidden = !this._narrow;
+    this.$menu.addEventListener("click", () =>
+      this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })),
+    );
+    this.$tabRecent.addEventListener("click", () => this._selectTab("recent"));
+    this.$tabSaved.addEventListener("click", () => this._selectTab("saved"));
     this.$clip.addEventListener("click", () => this._toggleClip());
     this.$badge.addEventListener("click", () => this._playClip());
     this.$video.addEventListener("error", () => {
@@ -877,19 +1294,28 @@ class SnapshotInboxPanel extends HTMLElement {
     window[method]("popstate", this._locationHandler);
   }
 
-  // Opened again from another notification while the page was kept alive.
+  // Back / forward, or opened again from another notification while the
+  // page was kept alive.
   _checkLocation() {
     if (!this._started || !window.location.pathname.startsWith("/snapshot-inbox")) return;
     const params = new URLSearchParams(window.location.search);
     const file = params.get("file");
+    if (!file) {
+      this._fromGallery = false;
+      if (this._mode !== "gallery") this._route();
+      return;
+    }
     const current = this._snapshots[this._index]?.file;
-    if (params.get("entry") !== this._entry || (file && file !== current)) {
+    if (this._mode !== "viewer") {
+      this._route();
+    } else if (params.get("entry") !== this._entry || file !== current) {
       this._load(file);
     }
   }
 
   disconnectedCallback() {
     this._listen(false);
+    if (this._observer) this._observer.disconnect();
     clearTimeout(this._pollTimer);
     this._pollTimer = null;
     if (this.$video) this.$video.pause();
@@ -897,7 +1323,9 @@ class SnapshotInboxPanel extends HTMLElement {
 
   connectedCallback() {
     this._listen(true);
-    if (this._started) this._schedulePendingPoll();
+    if (this._started && this._mode === "viewer") this._schedulePendingPoll();
+    // Back to the gallery from another page: show what changed meanwhile.
+    if (this._started && this._mode === "gallery") this._loadGallery(this._galleryEntry);
     this._checkLocation();
   }
 }

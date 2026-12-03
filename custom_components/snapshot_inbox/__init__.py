@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from homeassistant.components.frontend import async_remove_panel
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
@@ -19,6 +20,8 @@ from .const import (
     CONF_CAMERA,
     DOMAIN,
     PANEL_COMPONENT,
+    PANEL_ICON,
+    PANEL_TITLE,
     PANEL_URL_PATH,
     STATIC_URL,
     VERSION,
@@ -27,17 +30,21 @@ from .data import (
     SnapshotInboxConfigEntry,
     SnapshotInboxData,
     async_cleanup,
+    async_relocate,
+    current_folder,
     media_root,
 )
 from .services import async_setup_services
-from .storage import SnapshotStore
+from .storage import SnapshotStore, remove_if_empty
 from .websocket import async_setup_websocket
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+DATA_PANEL = f"{DOMAIN}_panel"
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up the parts shared by all entries: viewer, API, action."""
+    """Set up the parts shared by all entries: viewer files, API, actions."""
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
@@ -45,19 +52,26 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         ]
     )
+    async_setup_websocket(hass)
+    async_setup_services(hass)
+    return True
+
+
+async def _async_register_panel(hass: HomeAssistant) -> None:
+    """Show the gallery in the sidebar while at least one camera is set up."""
+    if hass.data.get(DATA_PANEL):
+        return
+    hass.data[DATA_PANEL] = True
     await async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=PANEL_COMPONENT,
         module_url=f"{STATIC_URL}/snapshot-inbox-panel.js?v={VERSION}",
-        sidebar_title=None,  # hidden: opened from notifications only
-        sidebar_icon=None,
+        sidebar_title=PANEL_TITLE,
+        sidebar_icon=PANEL_ICON,
         require_admin=False,
         config={},
     )
-    async_setup_websocket(hass)
-    async_setup_services(hass)
-    return True
 
 
 async def async_setup_entry(
@@ -69,9 +83,11 @@ async def async_setup_entry(
         raise ConfigEntryError(
             translation_domain=DOMAIN, translation_key="no_local_media"
         )
-    store = SnapshotStore(root / entry.entry_id)
-    await hass.async_add_executor_job(store.ensure_dirs)
+    store = SnapshotStore(root / current_folder(entry))
     entry.runtime_data = SnapshotInboxData(camera=entry.data[CONF_CAMERA], store=store)
+    # Folder named after the entry title (moves pre-0.4 folders named by id).
+    await async_relocate(hass, entry)
+    await hass.async_add_executor_job(store.ensure_dirs)
 
     async def _periodic_cleanup(_now: datetime) -> None:
         await async_cleanup(hass, entry)
@@ -81,22 +97,32 @@ async def async_setup_entry(
             hass, _periodic_cleanup, timedelta(minutes=CLEANUP_INTERVAL_MINUTES)
         )
     )
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     await async_cleanup(hass, entry)
+    await _async_register_panel(hass)
     return True
 
 
-async def _async_options_updated(
+async def _async_entry_updated(
     hass: HomeAssistant, entry: SnapshotInboxConfigEntry
 ) -> None:
-    """Re-apply cleanup when the options change."""
+    """Follow a rename of the entry and re-apply the cleanup rules."""
+    await async_relocate(hass, entry)
     await async_cleanup(hass, entry)
 
 
 async def async_unload_entry(
     hass: HomeAssistant, entry: SnapshotInboxConfigEntry
 ) -> bool:
-    """Unload an entry (nothing to tear down besides the listeners)."""
+    """Unload an entry; remove the gallery when no camera is left."""
+    others = [
+        other
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry.entry_id
+        and other.state is ConfigEntryState.LOADED
+    ]
+    if not others and hass.data.pop(DATA_PANEL, False):
+        async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
     return True
 
 
@@ -105,5 +131,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     root = media_root(hass)
     if root is None:
         return
-    store = SnapshotStore(root / entry.entry_id)
-    await hass.async_add_executor_job(store.remove_unsaved)
+    store = SnapshotStore(root / current_folder(entry))
+
+    def _remove() -> None:
+        store.remove_unsaved()
+        remove_if_empty(root)
+
+    await hass.async_add_executor_job(_remove)

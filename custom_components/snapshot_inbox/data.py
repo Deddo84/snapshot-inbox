@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import timedelta
 import logging
@@ -12,12 +13,13 @@ from urllib.parse import urlencode
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
     CONF_CLIP_DURATION,
     CONF_CLIP_LOOKBACK,
     CONF_CLIP_SECTION,
+    CONF_FOLDER,
     CONF_MAX_SNAPSHOTS,
     CONF_RECORD_CLIP,
     CONF_RETENTION,
@@ -47,6 +49,15 @@ class SnapshotInboxData:
     store: SnapshotStore
     # Photo names whose clip is being recorded right now.
     recording: set[str] = field(default_factory=set)
+    # A rename arrived while recording: move the folder when it finishes.
+    relocate_pending: bool = False
+    # Serializes writes with folder moves.
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    @property
+    def folder(self) -> str:
+        """Name of this camera's folder inside the Snapshot Inbox folder."""
+        return self.store.root.name
 
 
 type SnapshotInboxConfigEntry = ConfigEntry[SnapshotInboxData]
@@ -122,19 +133,71 @@ def get_loaded_entry(hass: HomeAssistant, entry_id: str) -> SnapshotInboxConfigE
     return entry
 
 
-def _media_url(entry_id: str, saved: bool, file_name: str) -> str:
-    folder = f"{entry_id}/{SAVED_SUBDIR}" if saved else entry_id
-    return f"{MEDIA_URL_PREFIX}/{MEDIA_SUBDIR}/{folder}/{file_name}"
+def _media_url(folder: str, saved: bool, file_name: str) -> str:
+    path = f"{folder}/{SAVED_SUBDIR}" if saved else folder
+    return f"{MEDIA_URL_PREFIX}/{MEDIA_SUBDIR}/{path}/{file_name}"
 
 
-def media_url(entry_id: str, snap: SnapshotFile) -> str:
+def media_url(entry: SnapshotInboxConfigEntry, snap: SnapshotFile) -> str:
     """Authenticated relative URL of a snapshot's photo."""
-    return _media_url(entry_id, snap.saved, snap.name)
+    return _media_url(entry.runtime_data.folder, snap.saved, snap.name)
 
 
-def clip_url(entry_id: str, snap: SnapshotFile) -> str:
+def clip_url(entry: SnapshotInboxConfigEntry, snap: SnapshotFile) -> str:
     """Authenticated relative URL of a snapshot's clip."""
-    return _media_url(entry_id, snap.saved, clip_name(snap.name))
+    return _media_url(entry.runtime_data.folder, snap.saved, clip_name(snap.name))
+
+
+def current_folder(entry: ConfigEntry) -> str:
+    """Folder an entry uses on disk now (entries before 0.4: the entry id)."""
+    return entry.data.get(CONF_FOLDER) or entry.entry_id
+
+
+def wanted_folder(hass: HomeAssistant, entry: ConfigEntry) -> str:
+    """Readable folder name for an entry: the slug of its title, made unique."""
+    base = slugify(entry.title) or "camera"
+    if base == "unknown":
+        base = "camera"
+    taken = {
+        current_folder(other)
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry.entry_id
+    }
+    name, number = base, 2
+    while name in taken:
+        name = f"{base}_{number}"
+        number += 1
+    return name
+
+
+async def async_relocate(hass: HomeAssistant, entry: SnapshotInboxConfigEntry) -> None:
+    """Rename the camera folder after its entry title, if needed.
+
+    Waits for running recordings: the move happens when they finish.
+    """
+    data = entry.runtime_data
+    root = media_root(hass)
+    if root is None:
+        return
+    target = wanted_folder(hass, entry)
+    if target == data.folder:
+        data.relocate_pending = False
+        return
+    if data.recording:
+        data.relocate_pending = True
+        return
+    data.relocate_pending = False
+    try:
+        async with data.lock:
+            await hass.async_add_executor_job(data.store.move_to, root / target)
+    except OSError as err:
+        _LOGGER.warning(
+            "Could not rename the folder of %s to %s: %s", entry.title, target, err
+        )
+        return
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_FOLDER: target}
+    )
 
 
 def viewer_url(entry_id: str, name: str) -> str:

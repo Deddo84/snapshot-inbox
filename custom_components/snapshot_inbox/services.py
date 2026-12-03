@@ -29,6 +29,7 @@ from .const import (
 from .data import (
     SnapshotInboxConfigEntry,
     async_cleanup,
+    async_relocate,
     get_loaded_entry,
     get_options,
     media_url,
@@ -86,6 +87,8 @@ async def _async_record_clip(
             await hass.async_add_executor_job(data.store.settle_clip, name)
         except OSError as err:
             _LOGGER.warning("Could not store the clip of %s: %s", name, err)
+        if data.relocate_pending and not data.recording:
+            await async_relocate(hass, entry)
 
 
 async def _async_capture(call: ServiceCall) -> ServiceResponse:
@@ -106,7 +109,8 @@ async def _async_capture(call: ServiceCall) -> ServiceResponse:
 
     now = dt_util.now()
     name = new_filename(now.replace(tzinfo=None))
-    await hass.async_add_executor_job(data.store.write, name, image.content)
+    async with data.lock:
+        await hass.async_add_executor_job(data.store.write, name, image.content)
 
     record_clip = call.data.get(ATTR_CLIP, options.record_clip)
     if record_clip:
@@ -123,7 +127,7 @@ async def _async_capture(call: ServiceCall) -> ServiceResponse:
     snap = SnapshotFile(name, False, now.replace(tzinfo=None))
     return {
         "file": name,
-        "image": media_url(entry.entry_id, snap),
+        "image": media_url(entry, snap),
         "url": viewer_url(entry.entry_id, name),
         "clip": bool(record_clip),
         "camera": data.camera,

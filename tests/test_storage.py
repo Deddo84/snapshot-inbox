@@ -184,6 +184,71 @@ class StorageTest(unittest.TestCase):
         self.assertFalse(tmp.exists())
         self.assertTrue(busy_tmp.exists())
 
+    def test_photo_tmp_only_removed_when_stale(self) -> None:
+        self.store.ensure_dirs()
+        writing = self.root / ".20261201-100004-eeee.jpg.tmp"
+        writing.write_bytes(b"x")  # a write happening right now
+        stale = self.root / ".20261201-100005-ffff.jpg.tmp"
+        stale.write_bytes(b"x")
+        self._age(stale, 7200)
+        self.store.cleanup(self.now, WEEK, 50)
+        self.assertTrue(writing.exists())
+        self.assertFalse(stale.exists())
+
+    # ----- rename of the camera folder ---------------------------------
+
+    def test_move_to_renames_everything(self) -> None:
+        a = self._add(self.now, clip=True)
+        b = self._add(self.now - timedelta(minutes=1), clip=True)
+        self.store.set_saved(b, True)
+        target = self.root.parent / "front_door"
+        self.store.move_to(target)
+        self.assertFalse(self.root.exists())
+        self.assertEqual(self.store.root, target)
+        self.assertEqual(self.store.saved_dir, target / "saved")
+        names = [(f.name, f.saved, f.has_clip) for f in self.store.list()]
+        self.assertEqual(names, [(a, False, True), (b, True, True)])
+        # The store keeps working in the new place.
+        c = self._add(self.now + timedelta(minutes=1))
+        self.assertTrue((target / c).is_file())
+
+    def test_move_to_merges_into_existing_folder(self) -> None:
+        a = self._add(self.now)
+        target = self.root.parent / "front_door"
+        (target / "saved").mkdir(parents=True)
+        left = "20261101-080000-1111.jpg"  # saved by a removed entry
+        (target / "saved" / left).write_bytes(b"old")
+        self.store.move_to(target)
+        self.assertFalse(self.root.exists())
+        self.assertEqual({f.name for f in self.store.list()}, {a, left})
+
+    def test_move_to_never_overwrites(self) -> None:
+        a = self._add(self.now)
+        target = self.root.parent / "front_door"
+        target.mkdir()
+        (target / a).write_bytes(b"other")
+        self.store.move_to(target)
+        self.assertEqual((target / a).read_bytes(), b"other")
+        self.assertTrue((self.root / a).is_file())  # left in place, not lost
+
+    def test_move_to_without_folder_yet(self) -> None:
+        target = self.root.parent / "front_door"
+        self.store.move_to(target)
+        self.assertFalse(target.exists())
+        self.store.ensure_dirs()
+        self.assertTrue((target / "saved").is_dir())
+
+    def test_remove_if_empty(self) -> None:
+        base = self.root.parent / "snapshot_inbox"
+        base.mkdir()
+        storage.remove_if_empty(base)
+        self.assertFalse(base.exists())
+        base.mkdir()
+        (base / "kept").mkdir()
+        storage.remove_if_empty(base)
+        self.assertTrue(base.exists())
+        storage.remove_if_empty(base / "missing")  # no error
+
     # ----- removal of the whole camera ---------------------------------
 
     def test_remove_unsaved_keeps_saved(self) -> None:

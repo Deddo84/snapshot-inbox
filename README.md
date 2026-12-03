@@ -12,9 +12,10 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 - **Private by design.** Photos are stored in your local media folder and shown through Home Assistant's own signed links. Nothing is exposed through `/local` (`www`), nothing leaves your network.
 - **No YAML setup.** Add a camera from *Settings → Devices & services*. Cleanup rules are editable from the integration options.
 - **Optional video clips.** A few seconds of video recorded with each snapshot, using Home Assistant's own recording. The notification still arrives instantly with the photo.
+- **A gallery in the sidebar.** *Snapshot Inbox* lists every photo by day, with *Recent* and *Saved* tabs, so you can find a photo even after dismissing its notification.
 - **Works with any camera entity.** Doorbells, IP cameras, Frigate, Reolink, generic cameras.
 - **Android and iOS.** The capture action returns everything a notification needs for both apps.
-- **Nothing left behind.** Removing a camera deletes its unsaved photos. Saved photos are kept until you delete them.
+- **Nothing left behind.** Everything lives in one media folder. Removing a camera deletes its unsaved photos and the folders left empty. Saved photos are kept until you delete them.
 
 ## Requirements
 
@@ -110,7 +111,11 @@ The clip is recorded in the background with Home Assistant's `camera.record`, so
 - **Save** keeps a photo forever (it is moved to a `saved` folder that cleanup never touches). Tap again to release it.
 - **Delete** asks for a second tap, then removes the photo.
 
-The viewer is a hidden page of Home Assistant: it is not in the sidebar and opens only from a link.
+### The gallery
+
+*Snapshot Inbox* in the sidebar shows the photos of each camera grouped by day, newest first, in two tabs: **Recent** (handled by the cleanup) and **Saved** (kept forever). A ▶ marks photos with a clip. Tap a photo to open it in the viewer; swiping there moves through the same tab. With more than one camera, chips at the top switch between them.
+
+Don't need it in the sidebar? Hide it like any other item: long‑press the sidebar title (or *Settings → your profile → Change the order and hide items from the sidebar*). Notifications keep opening the viewer either way.
 
 ### Cleanup
 
@@ -123,7 +128,9 @@ Cleanup runs after each capture and every hour. Clips go together with their pho
 
 ## Where the files are
 
-`<media>/snapshot_inbox/<entry id>/` for recent photos (`.jpg`) and clips (`.mp4`), and `<media>/snapshot_inbox/<entry id>/saved/` for saved ones. You can also browse them in *Media → My media*.
+`<media>/snapshot_inbox/<camera>/` for recent photos (`.jpg`) and clips (`.mp4`), and `<media>/snapshot_inbox/<camera>/saved/` for saved ones, where `<camera>` is the name of the entry in readable form (for example `front_door`). Rename the entry (*Settings → Devices & services → Snapshot Inbox → ⋮ → Rename*) and the folder is renamed with it. Folders created by versions before 0.4 (named after the entry id) are renamed automatically on update.
+
+Nothing else is written anywhere: no files in `config`, `www` or elsewhere.
 
 ## Privacy and security
 

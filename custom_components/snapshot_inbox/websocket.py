@@ -10,6 +10,9 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 
+from homeassistant.config_entries import ConfigEntryState
+
+from .const import DOMAIN
 from .data import SnapshotInboxConfigEntry, clip_url, get_loaded_entry, media_url
 from .storage import SnapshotFile
 
@@ -20,9 +23,9 @@ def _serialize(entry: SnapshotInboxConfigEntry, snap: SnapshotFile) -> dict[str,
         "file": snap.name,
         "saved": snap.saved,
         "taken_at": snap.taken_at.isoformat(),
-        "path": media_url(entry.entry_id, snap),
+        "path": media_url(entry, snap),
         # A clip is offered only once it is complete.
-        "clip_path": clip_url(entry.entry_id, snap)
+        "clip_path": clip_url(entry, snap)
         if snap.has_clip and not recording
         else None,
         "clip_pending": recording,
@@ -37,6 +40,21 @@ def _entry_or_error(
     except ServiceValidationError as err:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
         return None
+
+
+@websocket_api.websocket_command({vol.Required("type"): "snapshot_inbox/entries"})
+@callback
+def ws_entries(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """List the configured cameras, for the gallery."""
+    entries = [
+        {"entry_id": entry.entry_id, "title": entry.title}
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+    ]
+    entries.sort(key=lambda e: e["title"].casefold())
+    connection.send_result(msg["id"], {"entries": entries})
 
 
 @websocket_api.websocket_command(
@@ -110,6 +128,7 @@ async def ws_set_saved(
 @callback
 def async_setup_websocket(hass: HomeAssistant) -> None:
     """Register the WebSocket commands."""
+    websocket_api.async_register_command(hass, ws_entries)
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_delete)
     websocket_api.async_register_command(hass, ws_set_saved)

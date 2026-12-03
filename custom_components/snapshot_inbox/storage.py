@@ -57,6 +57,25 @@ class SnapshotStore:
         self.root = root
         self.saved_dir = root / SAVED_SUBDIR
 
+    def move_to(self, new_root: Path) -> None:
+        """Move the whole folder (photos, clips, saved) to ``new_root``.
+
+        Used when the entry is renamed. If ``new_root`` already exists (for
+        example a folder left by a removed entry), the files are merged into
+        it. Must not run while a clip is being recorded.
+        """
+        if new_root == self.root:
+            return
+        old = self.root
+        if old.is_dir():
+            if new_root.exists():
+                _merge_dir(old, new_root)
+            else:
+                new_root.parent.mkdir(parents=True, exist_ok=True)
+                old.rename(new_root)
+        self.root = new_root
+        self.saved_dir = new_root / SAVED_SUBDIR
+
     # ----- paths -------------------------------------------------------
 
     def folder(self, saved: bool) -> Path:
@@ -200,8 +219,9 @@ class SnapshotStore:
                 path = folder / name
                 stale = path.stat().st_mtime < limit
                 if name.startswith(".") and name.endswith(".tmp"):
-                    # Interrupted photo write.
-                    path.unlink(missing_ok=True)
+                    # Interrupted photo write (a current one takes milliseconds).
+                    if stale:
+                        path.unlink(missing_ok=True)
                 elif name.endswith(CLIP_SUFFIX + ".tmp"):
                     # Interrupted recording.
                     if stale and name[: -len(".tmp")] not in busy_clips:
@@ -227,3 +247,25 @@ class SnapshotStore:
         for folder in (self.saved_dir, self.root):
             if folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()
+
+
+def remove_if_empty(folder: Path) -> None:
+    """Remove ``folder`` if it exists and is empty."""
+    if folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
+
+
+def _merge_dir(source: Path, target: Path) -> None:
+    """Move every file of ``source`` (recursively) into ``target``.
+
+    A file whose name already exists in ``target`` is left where it is,
+    so nothing is ever overwritten. Emptied folders are removed.
+    """
+    target.mkdir(parents=True, exist_ok=True)
+    for item in list(source.iterdir()):
+        dest = target / item.name
+        if item.is_dir():
+            _merge_dir(item, dest)
+        elif not dest.exists():
+            os.replace(item, dest)
+    remove_if_empty(source)
