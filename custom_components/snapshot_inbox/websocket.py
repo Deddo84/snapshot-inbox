@@ -67,13 +67,17 @@ async def ws_list(
     """List the snapshots of one camera, newest first."""
     if (entry := _entry_or_error(hass, connection, msg)) is None:
         return
-    files = await hass.async_add_executor_job(entry.runtime_data.store.list)
+    files, usage = await hass.async_add_executor_job(
+        entry.runtime_data.store.list_with_usage
+    )
     connection.send_result(
         msg["id"],
         {
             "title": entry.title,
             "camera": entry.runtime_data.camera,
             "snapshots": [_serialize(entry, f) for f in files],
+            # Disk space in bytes: {"recent": int, "saved": int}.
+            "usage": usage,
         },
     )
 

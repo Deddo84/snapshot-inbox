@@ -260,6 +260,26 @@ class StorageTest(unittest.TestCase):
         self.assertTrue(base.exists())
         storage.remove_if_empty(base / "missing")  # no error
 
+    # ----- disk usage --------------------------------------------------
+
+    def test_usage_empty(self) -> None:
+        self.assertEqual(self.store.usage(), {"recent": 0, "saved": 0})
+
+    def test_usage_counts_photos_clips_and_saved(self) -> None:
+        a = self._add(self.now, clip=True)  # 4 + 3 bytes
+        b = self._add(self.now - timedelta(minutes=1), clip=True)  # 4 + 3
+        self._add(self.now - timedelta(minutes=2))  # 4
+        self.store.set_saved(b, True)
+        self.assertEqual(self.store.usage(), {"recent": 11, "saved": 7})
+        self.store.delete(a)
+        self.assertEqual(self.store.usage(), {"recent": 4, "saved": 7})
+
+    def test_list_with_usage(self) -> None:
+        self._add(self.now, clip=True)
+        files, usage = self.store.list_with_usage()
+        self.assertEqual(len(files), 1)
+        self.assertEqual(usage, {"recent": 7, "saved": 0})
+
     # ----- removal of the whole camera ---------------------------------
 
     def test_remove_unsaved_keeps_saved(self) -> None:

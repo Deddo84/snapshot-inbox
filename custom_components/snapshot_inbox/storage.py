@@ -123,6 +123,29 @@ class SnapshotStore:
         files = self._scan(False) + self._scan(True)
         return sorted(files, key=lambda f: f.name, reverse=True)
 
+    def usage(self) -> dict[str, int]:
+        """Return the disk space used, in bytes, by recent and saved files.
+
+        Every file in the folders counts (photos, clips, a clip still being
+        recorded), so the figure is the real space taken on disk.
+        """
+        result = {}
+        for key, folder in (("recent", self.root), ("saved", self.saved_dir)):
+            total = 0
+            if folder.is_dir():
+                for entry in os.scandir(folder):
+                    try:
+                        if entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except FileNotFoundError:
+                        continue  # removed while scanning
+            result[key] = total
+        return result
+
+    def list_with_usage(self) -> tuple[list[SnapshotFile], dict[str, int]]:
+        """Return :meth:`list` and :meth:`usage` in one executor job."""
+        return self.list(), self.usage()
+
     def find(self, name: str) -> SnapshotFile | None:
         """Return the snapshot called ``name``, if it exists."""
         if not is_valid_name(name):

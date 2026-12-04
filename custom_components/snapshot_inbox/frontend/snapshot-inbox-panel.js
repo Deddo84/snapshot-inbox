@@ -45,6 +45,9 @@ const STRINGS = {
     deleteAll: "Delete all",
     confirmDeleteAll: "Tap again to delete all",
     deletedAll: "Recent snapshots deleted",
+    space: "Space",
+    spaceSaved: "saved",
+    spaceHint: "Disk space used by this camera: recent {recent}, saved {saved}",
   },
   it: {
     close: "Chiudi",
@@ -80,6 +83,9 @@ const STRINGS = {
     deleteAll: "Elimina tutte",
     confirmDeleteAll: "Tocca di nuovo per eliminarle tutte",
     deletedAll: "Foto recenti eliminate",
+    space: "Spazio",
+    spaceSaved: "salvate",
+    spaceHint: "Spazio occupato da questa telecamera: recenti {recent}, salvate {saved}",
   },
 };
 
@@ -93,6 +99,7 @@ const ICONS = {
   play: "M8,5.14V19.14L19,12.14L8,5.14Z",
   photo: "M8.5,13.5L11,16.5L14.5,12L19,18H5M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19Z",
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
+  disk: "M6,2H18A2,2 0 0,1 20,4V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V4A2,2 0 0,1 6,2M12,4A6,6 0 0,0 6,10C6,13.31 8.69,16 12.1,16L11.22,13.77C10.95,13.29 11.11,12.68 11.59,12.4L12.45,11.9C12.93,11.63 13.54,11.79 13.82,12.27L15.74,14.69C17.12,13.59 18,11.9 18,10A6,6 0 0,0 12,4M12,9A1,1 0 0,1 13,10A1,1 0 0,1 12,11A1,1 0 0,1 11,10A1,1 0 0,1 12,9M7,18A1,1 0 0,0 6,19A1,1 0 0,0 7,20A1,1 0 0,0 8,19A1,1 0 0,0 7,18M12.09,13.27L14.58,19.58L17.17,18.08L12.95,12.77L12.09,13.27Z",
   share: "M18,16.08C17.24,16.08 16.56,16.38 16.04,16.85L8.91,12.7C8.96,12.47 9,12.24 9,12C9,11.76 8.96,11.53 8.91,11.3L15.96,7.19C16.5,7.69 17.21,8 18,8A3,3 0 0,0 21,5A3,3 0 0,0 18,2A3,3 0 0,0 15,5C15,5.24 15.04,5.47 15.09,5.7L8.04,9.81C7.5,9.31 6.79,9 6,9A3,3 0 0,0 3,12A3,3 0 0,0 6,15C6.79,15 7.5,14.69 8.04,14.19L15.16,18.34C15.11,18.55 15.08,18.77 15.08,19C15.08,20.61 16.39,21.91 18,21.91C19.61,21.91 20.92,20.61 20.92,19A2.92,2.92 0 0,0 18,16.08Z",
 };
 
@@ -137,6 +144,7 @@ class SnapshotInboxPanel extends HTMLElement {
     this._galleryEntry = null;
     this._galleryTab = "recent";
     this._gallerySnaps = [];
+    this._galleryUsage = null;
     this._observer = null;
     this._deleteAllArmed = false;
     this._sharing = false;
@@ -340,6 +348,7 @@ class SnapshotInboxPanel extends HTMLElement {
     }
     if (entryId !== this._galleryEntry) return; // user switched camera
     this._gallerySnaps = result.snapshots;
+    this._galleryUsage = result.usage || null;
     this._renderGallery();
   }
 
@@ -389,6 +398,7 @@ class SnapshotInboxPanel extends HTMLElement {
         this._disarmDeleteAll();
         this._galleryEntry = entry.entry_id;
         this._gallerySnaps = [];
+        this._galleryUsage = null;
         this._renderGallery();
         this._loadGallerySnaps();
       });
@@ -415,8 +425,10 @@ class SnapshotInboxPanel extends HTMLElement {
 
     const list = tab === "saved" ? saved : recent;
     // Saved photos are never bulk-deleted: only the Recent tab has the button.
-    this.$tools.hidden = tab !== "recent" || !recent.length;
+    this.$deleteAll.hidden = tab !== "recent" || !recent.length;
     this._updateDeleteAll();
+    this._renderUsage();
+    this.$tools.hidden = this.$deleteAll.hidden && this.$usage.hidden;
 
     this.$grid.textContent = "";
     if (this._entries.length) {
@@ -452,6 +464,40 @@ class SnapshotInboxPanel extends HTMLElement {
       section.appendChild(tile);
       this._observer.observe(tile);
     }
+  }
+
+  _formatBytes(bytes) {
+    const locale = this._hass?.locale?.language || this._hass?.language || undefined;
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1000 && unit < units.length - 1) {
+      value /= 1000;
+      unit += 1;
+    }
+    const digits = unit >= 2 && value < 10 ? 1 : 0;
+    const number = new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
+    return `${number} ${units[unit]}`;
+  }
+
+  _renderUsage() {
+    const usage = this._galleryUsage;
+    if (!usage || !this._entries.length) {
+      this.$usage.hidden = true;
+      return;
+    }
+    const recent = usage.recent || 0;
+    const saved = usage.saved || 0;
+    let text = this._formatBytes(recent + saved);
+    if (saved > 0 && recent > 0) text += ` (${this._t("spaceSaved")} ${this._formatBytes(saved)})`;
+    const hint = this._t("spaceHint")
+      .replace("{recent}", this._formatBytes(recent))
+      .replace("{saved}", this._formatBytes(saved));
+    this.$usage.innerHTML = `${icon(ICONS.disk)}<span></span>`;
+    this.$usage.querySelector("span").textContent = text;
+    this.$usage.title = hint;
+    this.$usage.setAttribute("aria-label", `${this._t("space")}: ${text}`);
+    this.$usage.hidden = false;
   }
 
   async _fillThumb(tile) {
@@ -1152,7 +1198,26 @@ class SnapshotInboxPanel extends HTMLElement {
           color: var(--secondary-text-color, #aaa);
         }
         .gmsg[hidden] { display: none; }
-        .tools { display: flex; justify-content: flex-end; padding: 10px 16px 0; }
+        .tools {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 10px 16px 0;
+          padding-left: max(16px, env(safe-area-inset-left));
+          padding-right: max(16px, env(safe-area-inset-right));
+        }
+        .usage {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 13px;
+          color: var(--secondary-text-color, #aaa);
+        }
+        .usage svg { flex: none; width: 16px; height: 16px; fill: currentColor; }
+        .usage[hidden], .gallery .delall[hidden] { display: none; }
+        .gallery .delall { margin-left: auto; }
         .tools[hidden] { display: none; }
         .gallery .delall {
           min-height: 36px;
@@ -1334,7 +1399,8 @@ class SnapshotInboxPanel extends HTMLElement {
           <button class="tab" id="tabSaved"></button>
         </div>
         <div class="tools" id="tools" hidden>
-          <button class="delall" id="deleteAll"></button>
+          <div class="usage" id="usage" hidden></div>
+          <button class="delall" id="deleteAll" hidden></button>
         </div>
         <div class="gmsg" id="gmsg" hidden></div>
         <div class="grid" id="grid"></div>
@@ -1389,6 +1455,7 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$gmsg = $("gmsg");
     this.$grid = $("grid");
     this.$tools = $("tools");
+    this.$usage = $("usage");
     this.$deleteAll = $("deleteAll");
     this.$deleteAll.addEventListener("click", () => this._deleteAll());
     this.$menu.hidden = !this._narrow;
