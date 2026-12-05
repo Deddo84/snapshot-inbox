@@ -131,6 +131,9 @@ async def _async_capture(call: ServiceCall) -> ServiceResponse:
         "url": viewer_url(entry.entry_id, name),
         "clip": bool(record_clip),
         "camera": data.camera,
+        # Android companion app: an action with this uri opens the camera's
+        # live view (more-info dialog).
+        "live": f"entityId:{data.camera}",
         "taken_at": now.isoformat(),
     }
 

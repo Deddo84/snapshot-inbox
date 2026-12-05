@@ -996,8 +996,10 @@ class SnapshotInboxPanel extends HTMLElement {
     const snap = this._snapshots[this._index];
     const total = this._snapshots.length;
     this.$title.textContent = this._title || "";
+    // Say what is on screen, so a photo is never mistaken for a clip.
+    const kind = this._videoMode ? this._t("clip") : this._t("photo");
     this.$sub.textContent = snap
-      ? `${this._formatDate(snap.taken_at)} · ${this._index + 1}/${total}`
+      ? `${kind} · ${this._formatDate(snap.taken_at)} · ${this._index + 1}/${total}`
       : "";
     this.$prev.disabled = !snap || this._index === 0;
     this.$next.disabled = !snap || this._index >= total - 1;
@@ -1328,22 +1330,21 @@ class SnapshotInboxPanel extends HTMLElement {
           z-index: 3;
         }
         .toast.show { opacity: 1; }
+        /* A photo first: the clip is offered by a small pill in a corner,
+           not by a big play button over the picture. */
         .badge {
           position: absolute;
-          left: 50%;
-          top: 50%;
-          transform: translate(-50%, -50%);
-          width: 72px;
-          height: 72px;
-          min-width: 0;
-          padding: 0;
-          border-radius: 50%;
-          justify-content: center;
-          background: rgba(0,0,0,0.55);
-          border: 2px solid rgba(255,255,255,0.85);
+          left: max(12px, env(safe-area-inset-left));
+          bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
+          min-height: 36px;
+          padding: 0 14px 0 10px;
+          border-radius: 18px;
+          background: rgba(0,0,0,0.6);
+          border: 1px solid rgba(255,255,255,0.35);
+          font-size: 13px;
           z-index: 1;
         }
-        .badge svg { width: 36px; height: 36px; margin-left: 4px; }
+        .badge svg { width: 18px; height: 18px; }
         .badge[hidden], #clip[hidden], .chip[hidden], .player[hidden] { display: none; }
         .chip {
           position: absolute;
@@ -1407,7 +1408,7 @@ class SnapshotInboxPanel extends HTMLElement {
       </div>
       <div class="viewer" id="viewer" hidden>
       <div class="stage" id="stage"><img id="img" alt="" /></div>
-      <button class="badge" id="badge" hidden title="${this._t("playClip")}" aria-label="${this._t("playClip")}">${icon(ICONS.play)}</button>
+      <button class="badge" id="badge" hidden title="${this._t("playClip")}" aria-label="${this._t("playClip")}">${icon(ICONS.play)}<span>${this._t("playClip")}</span></button>
       <div class="player" id="player" hidden><video id="video" playsinline controls preload="metadata"></video></div>
       <div class="chip" id="chip" hidden>${this._t("recording")}</div>
       <div class="msg" id="msg" hidden></div>

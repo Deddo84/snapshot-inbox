@@ -56,6 +56,10 @@ actions:
         attachment:                        # iOS rich attachment
           url: "{{ snap.image }}"
           content-type: jpeg
+        actions:                           # optional "Live" button
+          - action: URI
+            title: Live
+            uri: "{{ snap.live }}"         # Android: opens the camera live view
 ```
 
 The action returns:
@@ -67,6 +71,7 @@ The action returns:
 | `file`     | File name of the photo.                                      |
 | `clip`     | `true` if a video clip is being recorded for this photo.     |
 | `camera`   | Camera entity used.                                          |
+| `live`     | `entityId:<camera>`: as the `uri` of a notification action, opens the camera live view (Android companion app). |
 | `taken_at` | Capture time (ISO 8601).                                     |
 
 ### Deleting a snapshot from an automation
@@ -106,7 +111,7 @@ The clip is recorded in the background with Home Assistant's `camera.record`, so
 ### The viewer
 
 - Pinch, double‑tap or mouse wheel to zoom; drag to move around.
-- ▶ plays the clip, when there is one; *Photo* goes back to the picture.
+- The viewer always opens on the **photo** (the line under the title says *Photo* or *Clip*). When there is a clip, a small **Watch the clip** button in the corner (or ▶ in the bottom bar) plays it; *Photo* goes back to the picture.
 - Swipe or use the arrows to go to newer / older photos.
 - **Save** keeps a photo forever (it is moved to a `saved` folder that cleanup never touches). Tap again to release it.
 - **Delete** asks for a second tap, then removes the photo.
