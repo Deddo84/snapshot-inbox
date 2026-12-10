@@ -195,8 +195,12 @@ max_exceeded: silent
 triggers:
   - trigger: state
     entity_id: !input trigger_entities
-    # Any state change, never a change of attributes only.
-    to: null
+    # Binary sensors turning on and new events only: turning off, going
+    # unavailable and attribute changes don't start a run (nor leave a trace).
+    not_to:
+      - "off"
+      - unavailable
+      - unknown
 
 variables:
   camera_entry: !input camera_entry
