@@ -5,11 +5,21 @@
 [![Marketplace](https://img.shields.io/badge/Marketplace-custom%20repository-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Validate](https://github.com/Deddo84/snapshot-inbox/actions/workflows/validate.yml/badge.svg)](https://github.com/Deddo84/snapshot-inbox/actions/workflows/validate.yml)
 
+🇮🇹 [Leggi in italiano](README.it.md), con una guida passo passo.
+
 Camera and doorbell snapshots for your Home Assistant notifications, done properly.
 
 Every notification keeps **its own** photo. Tapping it opens **that exact photo** full screen in the Home Assistant app, with pinch‑to‑zoom, and you can swipe to older or newer ones, save the ones that matter and delete the rest. Optionally a **short video clip** is recorded with every photo and can be played from the same viewer. Old photos and clips are cleaned up automatically.
 
 <p align="center"><img src="docs/images/overview.png" alt="A notification with its photo, the same photo zoomed in the viewer, and the gallery in the sidebar" width="860"></p>
+
+- **Private by design.** Photos are stored in your local media folder and shown through Home Assistant's own signed links. Nothing is exposed through `/local` (`www`), nothing leaves your network.
+- **No YAML setup.** Add a camera from *Settings → Devices & services*. Cleanup rules are editable from the integration options.
+- **Optional video clips.** A few seconds of video recorded with each snapshot, using Home Assistant's own recording. The notification still arrives instantly with the photo.
+- **A gallery in the sidebar.** *Snapshot Inbox* lists every photo by day, with *Recent* and *Saved* tabs, so you can find a photo even after dismissing its notification.
+- **Works with any camera entity.** Doorbells, IP cameras, Frigate, Reolink, generic cameras.
+- **Android and iOS.** The capture action returns everything a notification needs for both apps.
+- **Nothing left behind.** Everything lives in one media folder. Removing a camera deletes its unsaved photos and the folders left empty. Saved photos are kept until you delete them.
 
 ## Quick start
 
@@ -27,14 +37,6 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 - **Phones and notify groups:** any number of Companion app phones, plus notify actions such as a group.
 - **Presence confirmation (optional):** the photo is taken at once (or after a short delay); a few seconds later the notification is sent only if someone is still there, otherwise the photo is deleted. People just walking past don't notify you.
 - **Live button** (Android), **video clip** on/off, **immediate delivery**, a **pause** between notifications, and a notification without the picture if the camera can't take one.
-
-- **Private by design.** Photos are stored in your local media folder and shown through Home Assistant's own signed links. Nothing is exposed through `/local` (`www`), nothing leaves your network.
-- **No YAML setup.** Add a camera from *Settings → Devices & services*. Cleanup rules are editable from the integration options.
-- **Optional video clips.** A few seconds of video recorded with each snapshot, using Home Assistant's own recording. The notification still arrives instantly with the photo.
-- **A gallery in the sidebar.** *Snapshot Inbox* lists every photo by day, with *Recent* and *Saved* tabs, so you can find a photo even after dismissing its notification.
-- **Works with any camera entity.** Doorbells, IP cameras, Frigate, Reolink, generic cameras.
-- **Android and iOS.** The capture action returns everything a notification needs for both apps.
-- **Nothing left behind.** Everything lives in one media folder. Removing a camera deletes its unsaved photos and the folders left empty. Saved photos are kept until you delete them.
 
 ## Requirements
 
