@@ -14,8 +14,19 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 ## Quick start
 
 1. Install **Snapshot Inbox** from the Marketplace ([details below](#installation)) and add your camera in *Settings → Devices & services*.
-2. In your automation, call `snapshot_inbox.capture` before the notification.
-3. Put `snap.image` and `snap.url` in the notification ([example](#usage)). Done: every notification now opens its own photo.
+2. Import the blueprint and create an automation from it: pick what triggers it, the camera and your phones.
+
+   [![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FDeddo84%2Fsnapshot-inbox%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fsnapshot_inbox%2Fnotify_with_snapshot.yaml)
+3. Done: every notification now opens its own photo. Prefer writing your own automation? See [Usage](#usage).
+
+## The blueprint
+
+*Snapshot Inbox – Notification with photo* covers the common cases without writing YAML:
+
+- **Triggers:** binary sensors (person, visitor, motion…) when they turn on, and event entities (doorbell press…).
+- **Phones and notify groups:** any number of Companion app phones, plus notify actions such as a group.
+- **Presence confirmation (optional):** the photo is taken at once (or after a short delay); a few seconds later the notification is sent only if someone is still there, otherwise the photo is deleted. People just walking past don't notify you.
+- **Live button** (Android), **video clip** on/off, **immediate delivery**, a **pause** between notifications, and a notification without the picture if the camera can't take one.
 
 - **Private by design.** Photos are stored in your local media folder and shown through Home Assistant's own signed links. Nothing is exposed through `/local` (`www`), nothing leaves your network.
 - **No YAML setup.** Add a camera from *Settings → Devices & services*. Cleanup rules are editable from the integration options.

@@ -1,0 +1,335 @@
+blueprint:
+  name: Snapshot Inbox – Notification with photo
+  description: >-
+    Sends a phone notification with a photo from your camera or doorbell when
+    something happens (doorbell press, person detected, motion…).
+
+
+    Each notification keeps **its own** photo: tapping it opens that exact
+    photo in the Snapshot Inbox viewer, zoomable, with the optional video clip.
+    Optionally the notification is sent only if someone is **still there**
+    after a few seconds; otherwise the photo is deleted, so people just walking
+    past don't notify you.
+
+
+    Requires the [Snapshot Inbox](https://github.com/Deddo84/snapshot-inbox)
+    integration with your camera added, and the Home Assistant Companion app
+    (Android or iOS).
+  domain: automation
+  author: Deddo84
+  source_url: https://github.com/Deddo84/snapshot-inbox/blob/main/blueprints/automation/snapshot_inbox/notify_with_snapshot.yaml
+  homeassistant:
+    min_version: "2026.3.0"
+  input:
+    when:
+      name: When
+      icon: mdi:motion-sensor
+      input:
+        trigger_entities:
+          name: Trigger
+          description: >-
+            What starts the notification: binary sensors (person, visitor,
+            motion…) fire when they turn on; event entities (doorbell press…)
+            fire on every event.
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                - domain: event
+        camera_entry:
+          name: Camera
+          description: The Snapshot Inbox camera that takes the photo.
+          selector:
+            config_entry:
+              integration: snapshot_inbox
+    who:
+      name: Notification
+      icon: mdi:cellphone-message
+      input:
+        notify_devices:
+          name: Phones
+          description: Phones with the Home Assistant app.
+          default: []
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
+        notify_actions:
+          name: Other notify actions (optional)
+          description: >-
+            Notify actions to use as well, for example a notify group such as
+            `notify.family`. One per line; `notify.` can be omitted.
+          default: []
+          selector:
+            text:
+              multiple: true
+        title:
+          name: Title
+          description: Leave empty to use the camera name. Templates are allowed.
+          default: ""
+          selector:
+            text:
+        message:
+          name: Message
+          description: Templates are allowed.
+          default: Someone is there.
+          selector:
+            text:
+        live_button:
+          name: Live button
+          description: >-
+            Adds a Live button that opens the camera live view (Android
+            Companion app).
+          default: true
+          selector:
+            boolean:
+        urgent:
+          name: Deliver immediately
+          description: >-
+            High priority on Android and time-sensitive on iOS, so the
+            notification is not delayed while the phone is idle.
+          default: true
+          selector:
+            boolean:
+    confirm:
+      name: Presence confirmation
+      icon: mdi:account-check
+      collapsed: true
+      input:
+        capture_delay:
+          name: Photo delay
+          description: >-
+            Seconds to wait before taking the photo, so the person is in
+            frame. 0 takes it at once.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 30
+              step: 1
+              unit_of_measurement: s
+              mode: slider
+        confirm_delay:
+          name: Confirm after
+          description: >-
+            Seconds after the photo to check that someone is still there. If
+            not, the photo is deleted and nothing is sent. 0 turns the check
+            off.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 120
+              step: 1
+              unit_of_measurement: s
+              mode: slider
+        confirm_entity:
+          name: Confirm with
+          description: >-
+            Binary sensor that must be on (person, occupancy…). Leave empty to
+            use the binary sensor that triggered. With event triggers and no
+            sensor here, the check is skipped.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        confirm_grace:
+          name: Extra wait
+          description: >-
+            If the sensor is off at the check, wait up to this many seconds for
+            it to turn on again before giving up.
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 60
+              step: 1
+              unit_of_measurement: s
+              mode: slider
+    more:
+      name: More options
+      icon: mdi:tune
+      collapsed: true
+      input:
+        clip_mode:
+          name: Video clip
+          description: Record a clip with the photo.
+          default: default
+          selector:
+            select:
+              options:
+                - label: As set in the integration options
+                  value: default
+                - label: Always
+                  value: "on"
+                - label: Never
+                  value: "off"
+        notify_without_photo:
+          name: Notify even without a photo
+          description: >-
+            If the camera can't take the photo, send the notification anyway,
+            without the picture.
+          default: true
+          selector:
+            boolean:
+        cooldown:
+          name: Pause after a notification
+          description: >-
+            Seconds during which new triggers are ignored, to avoid a burst of
+            notifications for the same visit.
+          default: 60
+          selector:
+            number:
+              min: 0
+              max: 900
+              step: 5
+              unit_of_measurement: s
+              mode: box
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input trigger_entities
+    # Any state change, never a change of attributes only.
+    to: null
+
+variables:
+  camera_entry: !input camera_entry
+  notify_devices: !input notify_devices
+  notify_actions: !input notify_actions
+  title_input: !input title
+  message_input: !input message
+  live_button: !input live_button
+  urgent: !input urgent
+  capture_delay: !input capture_delay
+  confirm_delay: !input confirm_delay
+  confirm_entity: !input confirm_entity
+  confirm_grace: !input confirm_grace
+  clip_mode: !input clip_mode
+  notify_without_photo: !input notify_without_photo
+  cooldown: !input cooldown
+  # The sensor that confirms presence: the chosen one, otherwise the
+  # binary sensor that triggered; none for event triggers.
+  confirm_target: >-
+    {%- if confirm_entity -%}{{ confirm_entity }}
+    {%- elif trigger.entity_id.startswith('binary_sensor.') -%}{{ trigger.entity_id }}
+    {%- endif -%}
+  capture_data: >-
+    {%- set d = {'config_entry_id': camera_entry} -%}
+    {%- if clip_mode in ['on', 'off'] -%}
+      {%- set d = dict(d, clip=(clip_mode == 'on')) -%}
+    {%- endif -%}
+    {{ d }}
+  targets: >-
+    {%- set ns = namespace(t=[]) -%}
+    {%- for device in notify_devices -%}
+      {%- set name = device_attr(device, 'name') -%}
+      {%- if name -%}
+        {%- set ns.t = ns.t + ['notify.mobile_app_' ~ (name | slugify)] -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {%- for item in notify_actions -%}
+      {%- set a = item | trim -%}
+      {%- if a -%}
+        {%- set ns.t = ns.t + [a if a.startswith('notify.') else 'notify.' ~ a] -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {{ ns.t | unique | list }}
+
+conditions:
+  # Binary sensors: only off → on. Event entities: every new event, but not
+  # the entity coming back from unavailable or being restored at startup.
+  - condition: template
+    value_template: >-
+      {%- set to = trigger.to_state.state if trigger.to_state else 'unavailable' -%}
+      {%- set fr = trigger.from_state.state if trigger.from_state else 'unavailable' -%}
+      {%- if trigger.entity_id.startswith('event.') -%}
+        {{ to not in ['unavailable', 'unknown'] and fr != 'unavailable' }}
+      {%- else -%}
+        {{ fr == 'off' and to == 'on' }}
+      {%- endif -%}
+  - condition: template
+    value_template: "{{ targets | count > 0 }}"
+
+actions:
+  - alias: Wait before the photo
+    delay:
+      seconds: "{{ capture_delay | int(0) }}"
+
+  - alias: Take the photo
+    action: snapshot_inbox.capture
+    data: "{{ capture_data }}"
+    response_variable: snap
+    continue_on_error: true
+
+  - variables:
+      has_photo: "{{ snap is defined and snap.file is defined }}"
+
+  - alias: Check that someone is still there
+    if:
+      - condition: template
+        value_template: "{{ (confirm_delay | int(0)) > 0 and confirm_target != '' }}"
+    then:
+      - delay:
+          seconds: "{{ confirm_delay | int(0) }}"
+      - wait_template: "{{ is_state(confirm_target, 'on') }}"
+        timeout:
+          seconds: "{{ confirm_grace | int(0) }}"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ not wait.completed }}"
+        then:
+          - if:
+              - condition: template
+                value_template: "{{ has_photo }}"
+            then:
+              - action: snapshot_inbox.delete
+                continue_on_error: true
+                data:
+                  config_entry_id: "{{ camera_entry }}"
+                  file: "{{ snap.file }}"
+          - stop: Nobody there any more
+
+  - alias: Send the notification
+    if:
+      - condition: template
+        value_template: "{{ has_photo or notify_without_photo }}"
+    then:
+      - variables:
+          notify_title: >-
+            {%- if title_input -%}{{ title_input }}
+            {%- elif has_photo -%}{{ state_attr(snap.camera, 'friendly_name') or 'Snapshot Inbox' }}
+            {%- else -%}Snapshot Inbox
+            {%- endif -%}
+          notify_data: >-
+            {%- set d = {} -%}
+            {%- if has_photo -%}
+              {%- set d = dict(d, image=snap.image, clickAction=snap.url, url=snap.url,
+                               attachment={'url': snap.image, 'content-type': 'jpeg'}) -%}
+              {%- if live_button and snap.live is defined and snap.live -%}
+                {%- set d = dict(d, actions=[{'action': 'URI', 'title': 'Live', 'uri': snap.live}]) -%}
+              {%- endif -%}
+            {%- endif -%}
+            {%- if urgent -%}
+              {%- set d = dict(d, ttl=0, priority='high', push={'interruption-level': 'time-sensitive'}) -%}
+            {%- endif -%}
+            {{ d }}
+      - repeat:
+          for_each: "{{ targets }}"
+          sequence:
+            - action: "{{ repeat.item }}"
+              continue_on_error: true
+              data:
+                title: "{{ notify_title }}"
+                message: "{{ message_input }}"
+                data: "{{ notify_data }}"
+
+  - alias: Pause before the next notification
+    delay:
+      seconds: "{{ cooldown | int(0) }}"
