@@ -2,12 +2,20 @@
 
 # Snapshot Inbox
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
+[![Marketplace](https://img.shields.io/badge/Marketplace-custom%20repository-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Validate](https://github.com/Deddo84/snapshot-inbox/actions/workflows/validate.yml/badge.svg)](https://github.com/Deddo84/snapshot-inbox/actions/workflows/validate.yml)
 
 Camera and doorbell snapshots for your Home Assistant notifications, done properly.
 
 Every notification keeps **its own** photo. Tapping it opens **that exact photo** full screen in the Home Assistant app, with pinch‑to‑zoom, and you can swipe to older or newer ones, save the ones that matter and delete the rest. Optionally a **short video clip** is recorded with every photo and can be played from the same viewer. Old photos and clips are cleaned up automatically.
+
+<p align="center"><img src="docs/images/overview.png" alt="A notification with its photo, the same photo zoomed in the viewer, and the gallery in the sidebar" width="860"></p>
+
+## Quick start
+
+1. Install **Snapshot Inbox** from the Marketplace ([details below](#installation)) and add your camera in *Settings → Devices & services*.
+2. In your automation, call `snapshot_inbox.capture` before the notification.
+3. Put `snap.image` and `snap.url` in the notification ([example](#usage)). Done: every notification now opens its own photo.
 
 - **Private by design.** Photos are stored in your local media folder and shown through Home Assistant's own signed links. Nothing is exposed through `/local` (`www`), nothing leaves your network.
 - **No YAML setup.** Add a camera from *Settings → Devices & services*. Cleanup rules are editable from the integration options.
@@ -19,17 +27,23 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 
 ## Requirements
 
-- Home Assistant **2026.3** or newer.
+- Home Assistant **2026.3** or newer (the Marketplace needs **2026.11**; on older versions use HACS).
 - The default `local` media folder (present on Home Assistant OS and Supervised; on Container it is the folder mounted on `/media`).
 - The Home Assistant Companion app on your phone.
 
 ## Installation
 
-### HACS (custom repository)
+### Marketplace (Home Assistant 2026.11 or newer)
+
+1. *Settings → Marketplace* → **Add from link** (upper‑right corner) → enter `Deddo84/snapshot-inbox` → **Add**.
+2. Open **Snapshot Inbox** in the list → **Install**, check the version → **Install**. If Home Assistant asks for a restart in *Settings → System → Repairs*, restart.
+3. *Settings → Devices & services → Add integration → Snapshot Inbox* and pick your camera. Repeat for more cameras.
+
+### HACS (Home Assistant before 2026.11)
 
 1. HACS → ⋮ → **Custom repositories** → add `https://github.com/Deddo84/snapshot-inbox`, type **Integration**.
 2. Download **Snapshot Inbox** and restart Home Assistant.
-3. *Settings → Devices & services → Add integration → Snapshot Inbox* and pick your camera. Repeat for more cameras.
+3. Add the integration as in step 3 above.
 
 ### Manual
 
@@ -110,8 +124,10 @@ The clip is recorded in the background with Home Assistant's `camera.record`, so
 
 ### The viewer
 
+<img src="docs/images/viewer.png" alt="The viewer on a phone" width="260" align="right">
+
 - Pinch, double‑tap or mouse wheel to zoom; drag to move around.
-- The viewer always opens on the **photo** (the line under the title says *Photo* or *Clip*). When there is a clip, a small **Watch the clip** button in the corner (or ▶ in the bottom bar) plays it; *Photo* goes back to the picture.
+- The viewer always opens on the **photo** (the line under the title says *Photo* or *Clip*). When there is a clip, a small **Play the clip** button in the corner (or ▶ in the bottom bar) plays it; *Photo* goes back to the picture.
 - Swipe or use the arrows to go to newer / older photos.
 - **Save** keeps a photo forever (it is moved to a `saved` folder that cleanup never touches). Tap again to release it.
 - **Delete** asks for a second tap, then removes the photo.
@@ -121,6 +137,8 @@ The clip is recorded in the background with Home Assistant's `camera.record`, so
 **Share** in the viewer sends the real file (the photo, or the clip while it is playing) to WhatsApp, mail, your gallery and so on, through the phone's share sheet. Where the app or browser has no share sheet, the file is downloaded instead, so you can share it from your downloads. The file is read from Home Assistant with a short‑lived signed link; nothing is uploaded anywhere until you pick where to send it.
 
 ### The gallery
+
+<img src="docs/images/gallery.png" alt="The gallery on a phone" width="260" align="right">
 
 *Snapshot Inbox* in the sidebar shows the photos of each camera grouped by day, newest first, in two tabs: **Recent** (handled by the cleanup) and **Saved** (kept forever). A ▶ marks photos with a clip. Tap a photo to open it in the viewer (zoom, clip, save, **share**, delete); swiping there moves through the same tab. **Delete all** (Recent tab only, tap twice to confirm) clears the recent photos at once; saved photos are never touched. Next to it, **Space** shows how much disk the camera's photos and clips take (saved ones in brackets), read live from the files. With more than one camera, chips at the top switch between them.
 
