@@ -4,19 +4,28 @@ Pure, blocking file-system helpers. Call them from the executor
 (hass.async_add_executor_job), never from the event loop.
 
 Every event is a photo ``<stem>.jpg`` and, optionally, a video clip
-``<stem>.mp4`` next to it. Both always move and disappear together.
+``<stem>.mp4`` and a hidden ``.<stem>.json`` with its label next to it.
+They always move and disappear together.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import json
 import os
 from pathlib import Path
 import secrets
 import time
 
-from .const import CLIP_SUFFIX, FILENAME_RE, ORPHAN_GRACE_SECONDS, SAVED_SUBDIR
+from .const import (
+    CLIP_SUFFIX,
+    FILENAME_RE,
+    LABEL_MAX_LENGTH,
+    META_SUFFIX,
+    ORPHAN_GRACE_SECONDS,
+    SAVED_SUBDIR,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +36,7 @@ class SnapshotFile:
     saved: bool
     taken_at: datetime  # naive local time parsed from the file name
     has_clip: bool = False
+    label: str | None = None
 
 
 def parse_taken_at(name: str) -> datetime:
@@ -47,6 +57,31 @@ def is_valid_name(name: str) -> bool:
 def clip_name(name: str) -> str:
     """Return the clip file name that belongs to a photo."""
     return name[: -len(".jpg")] + CLIP_SUFFIX
+
+
+def meta_name(name: str) -> str:
+    """Return the hidden metadata file name that belongs to a photo."""
+    return "." + name[: -len(".jpg")] + META_SUFFIX
+
+
+def clean_label(value: object) -> str | None:
+    """Normalize a label: trimmed, single spaces, at most LABEL_MAX_LENGTH.
+
+    Empty or missing labels become None.
+    """
+    if value is None:
+        return None
+    text = " ".join(str(value).split())
+    return text[:LABEL_MAX_LENGTH].rstrip() or None
+
+
+def _read_label(path: Path) -> str | None:
+    """Read the label from a metadata file (None if missing or unreadable)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return clean_label(data.get("label")) if isinstance(data, dict) else None
 
 
 class SnapshotStore:
@@ -90,6 +125,10 @@ class SnapshotStore:
         """Return the on-disk path of a snapshot's clip (may not exist)."""
         return self.folder(snap.saved) / clip_name(snap.name)
 
+    def meta_path_of(self, snap: SnapshotFile) -> Path:
+        """Return the on-disk path of a snapshot's metadata (may not exist)."""
+        return self.folder(snap.saved) / meta_name(snap.name)
+
     def recording_path(self, name: str) -> Path:
         """Where a new clip for ``name`` is recorded."""
         return self.root / clip_name(name)
@@ -100,12 +139,34 @@ class SnapshotStore:
         """Create the folders if they do not exist."""
         self.saved_dir.mkdir(parents=True, exist_ok=True)
 
-    def write(self, name: str, content: bytes) -> None:
-        """Write a new photo atomically."""
+    def write(self, name: str, content: bytes, label: str | None = None) -> None:
+        """Write a new photo (and its label) atomically."""
         self.ensure_dirs()
+        if label := clean_label(label):
+            self._write_meta(self.root, name, label)
         tmp = self.root / f".{name}.tmp"
         tmp.write_bytes(content)
         os.replace(tmp, self.root / name)
+
+    @staticmethod
+    def _write_meta(folder: Path, name: str, label: str) -> None:
+        target = folder / meta_name(name)
+        tmp = folder / f"{target.name}.tmp"
+        tmp.write_text(json.dumps({"label": label}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, target)
+
+    def set_label(self, name: str, label: str | None) -> SnapshotFile | None:
+        """Set (or remove, with an empty label) the label of a snapshot."""
+        snap = self.find(name)
+        if snap is None:
+            return None
+        label = clean_label(label)
+        folder = self.folder(snap.saved)
+        if label:
+            self._write_meta(folder, name, label)
+        else:
+            (folder / meta_name(name)).unlink(missing_ok=True)
+        return SnapshotFile(name, snap.saved, snap.taken_at, snap.has_clip, label)
 
     def _scan(self, saved: bool) -> list[SnapshotFile]:
         folder = self.folder(saved)
@@ -113,7 +174,15 @@ class SnapshotStore:
             return []
         names = {entry.name for entry in folder.iterdir() if entry.is_file()}
         return [
-            SnapshotFile(name, saved, parse_taken_at(name), clip_name(name) in names)
+            SnapshotFile(
+                name,
+                saved,
+                parse_taken_at(name),
+                clip_name(name) in names,
+                _read_label(folder / meta_name(name))
+                if meta_name(name) in names
+                else None,
+            )
             for name in names
             if is_valid_name(name)
         ]
@@ -154,12 +223,14 @@ class SnapshotStore:
             folder = self.folder(saved)
             if (folder / name).is_file():
                 has_clip = (folder / clip_name(name)).is_file()
-                return SnapshotFile(name, saved, parse_taken_at(name), has_clip)
+                label = _read_label(folder / meta_name(name))
+                return SnapshotFile(name, saved, parse_taken_at(name), has_clip, label)
         return None
 
     def _unlink_pair(self, snap: SnapshotFile) -> None:
         self.path_of(snap).unlink(missing_ok=True)
         self.clip_path_of(snap).unlink(missing_ok=True)
+        self.meta_path_of(snap).unlink(missing_ok=True)
 
     def delete(self, name: str) -> bool:
         """Delete a snapshot and its clip. Return True if it existed."""
@@ -188,7 +259,10 @@ class SnapshotStore:
         if snap.saved == saved:
             return snap
         self.ensure_dirs()
-        target = SnapshotFile(name, saved, snap.taken_at, snap.has_clip)
+        target = SnapshotFile(name, saved, snap.taken_at, snap.has_clip, snap.label)
+        # Label first: the photo is what makes the snapshot exist.
+        if self.meta_path_of(snap).is_file():
+            os.replace(self.meta_path_of(snap), self.meta_path_of(target))
         os.replace(self.path_of(snap), self.path_of(target))
         if snap.has_clip:
             os.replace(self.clip_path_of(snap), self.clip_path_of(target))
@@ -253,8 +327,13 @@ class SnapshotStore:
                 path = folder / name
                 stale = path.stat().st_mtime < limit
                 if name.startswith(".") and name.endswith(".tmp"):
-                    # Interrupted photo write (a current one takes milliseconds).
+                    # Interrupted photo or label write (takes milliseconds).
                     if stale:
+                        path.unlink(missing_ok=True)
+                elif name.startswith(".") and name.endswith(META_SUFFIX):
+                    # Label of a photo that is gone.
+                    photo = name[1 : -len(META_SUFFIX)] + ".jpg"
+                    if photo not in names and stale:
                         path.unlink(missing_ok=True)
                 elif name.endswith(CLIP_SUFFIX + ".tmp"):
                     # Interrupted recording.
@@ -273,9 +352,11 @@ class SnapshotStore:
         """
         for snap in self._scan(False):
             self._unlink_pair(snap)
-        for path in list(self.root.glob("*")) if self.root.is_dir() else []:
+        for path in list(self.root.iterdir()) if self.root.is_dir() else []:
             if path.is_file() and (
-                path.name.endswith(".tmp") or path.name.endswith(CLIP_SUFFIX)
+                path.name.endswith(".tmp")
+                or path.name.endswith(CLIP_SUFFIX)
+                or (path.name.startswith(".") and path.name.endswith(META_SUFFIX))
             ):
                 path.unlink(missing_ok=True)
         for folder in (self.saved_dir, self.root):

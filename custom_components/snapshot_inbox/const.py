@@ -6,7 +6,7 @@ import re
 from typing import Final
 
 DOMAIN: Final = "snapshot_inbox"
-VERSION: Final = "0.4.5"
+VERSION: Final = "0.5.0"
 
 CONF_CAMERA: Final = "camera"
 # Name of the media folder of an entry (follows the entry title).
@@ -48,9 +48,21 @@ STATIC_URL: Final = "/snapshot_inbox_static"
 
 SERVICE_CAPTURE: Final = "capture"
 SERVICE_DELETE: Final = "delete"
+SERVICE_SET_LABEL: Final = "set_label"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_FILE: Final = "file"
 ATTR_CLIP: Final = "clip"
+ATTR_LABEL: Final = "label"
+
+# Optional label of a snapshot ("package", "person", "Ika"...), stored in a
+# hidden ".<stem>.json" file next to the photo: the media browser does not
+# list it and it moves and disappears with the photo.
+LABEL_MAX_LENGTH: Final = 40
+META_SUFFIX: Final = ".json"
+
+# Dispatcher signal sent with the entry id when its snapshots change
+# (gallery and dashboard card refresh live).
+SIGNAL_CHANGED: Final = f"{DOMAIN}_changed"
 
 # 20261202-203145-a1b2.jpg  (local time, random suffix avoids collisions)
 FILENAME_RE: Final = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}\.jpg$")

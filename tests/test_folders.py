@@ -24,6 +24,9 @@ def _stub_homeassistant() -> None:
     exc = types.ModuleType("homeassistant.exceptions")
     util = types.ModuleType("homeassistant.util")
     dt = types.ModuleType("homeassistant.util.dt")
+    helpers = types.ModuleType("homeassistant.helpers")
+    dispatcher = types.ModuleType("homeassistant.helpers.dispatcher")
+    dispatcher.async_dispatcher_send = lambda hass, signal, *args: None
 
     class ConfigEntryState:
         LOADED = "loaded"
@@ -35,6 +38,7 @@ def _stub_homeassistant() -> None:
     ce.ConfigEntry = ConfigEntry
     ce.ConfigEntryState = ConfigEntryState
     core.HomeAssistant = object
+    core.callback = lambda func: func
     exc.ServiceValidationError = Exception
 
     def slugify(text):
@@ -50,6 +54,8 @@ def _stub_homeassistant() -> None:
         "homeassistant.exceptions": exc,
         "homeassistant.util": util,
         "homeassistant.util.dt": dt,
+        "homeassistant.helpers": helpers,
+        "homeassistant.helpers.dispatcher": dispatcher,
     }.items():
         sys.modules[name] = module
 

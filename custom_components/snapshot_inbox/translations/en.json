@@ -75,6 +75,10 @@
         "config_entry_id": {
           "description": "The Snapshot Inbox camera to take the snapshot from.",
           "name": "Camera"
+        },
+        "label": {
+          "name": "Label",
+          "description": "Optional short tag shown in the gallery and on the dashboard card, for example \"package\", \"person\" or a name. Up to 40 characters."
         }
       },
       "name": "Capture snapshot"
@@ -92,6 +96,24 @@
         }
       },
       "name": "Delete snapshot"
+    },
+    "set_label": {
+      "name": "Set label",
+      "description": "Sets or removes the label of a snapshot, for example once you know whether it shows a package or a person.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Camera",
+          "description": "The Snapshot Inbox camera the snapshot belongs to."
+        },
+        "file": {
+          "name": "File",
+          "description": "File name returned by the capture action (file)."
+        },
+        "label": {
+          "name": "Label",
+          "description": "New label, up to 40 characters. Leave empty to remove it."
+        }
+      }
     }
   }
 }

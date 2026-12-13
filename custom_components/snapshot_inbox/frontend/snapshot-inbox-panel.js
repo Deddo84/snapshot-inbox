@@ -3,7 +3,8 @@
  *
  * /snapshot-inbox                        gallery (sidebar entry): recent and
  *                                        saved snapshots of each camera
- * /snapshot-inbox?entry=<id>&file=<name> viewer, as opened from a notification:
+ * /snapshot-inbox?entry=<id>&file=<name> viewer, as opened from a notification
+ *   [&view=recent|saved][&label=<l>]     (or a gallery / dashboard card tap):
  *                                        that exact snapshot full screen with
  *                                        pinch / wheel / double-tap zoom,
  *                                        older / newer, save, delete, clip.
@@ -48,6 +49,8 @@ const STRINGS = {
     space: "Space",
     spaceSaved: "saved",
     spaceHint: "Disk space used by this camera: recent {recent}, saved {saved}",
+    allLabels: "All",
+    noLabelMatch: "No snapshots with this label.",
   },
   it: {
     close: "Chiudi",
@@ -86,6 +89,8 @@ const STRINGS = {
     space: "Spazio",
     spaceSaved: "salvate",
     spaceHint: "Spazio occupato da questa telecamera: recenti {recent}, salvate {saved}",
+    allLabels: "Tutte",
+    noLabelMatch: "Nessuna foto con questa etichetta.",
   },
 };
 
@@ -143,6 +148,8 @@ class SnapshotInboxPanel extends HTMLElement {
     this._entries = [];
     this._galleryEntry = null;
     this._galleryTab = "recent";
+    this._galleryLabel = null; // label filter of the gallery
+    this._unsubscribe = null;
     this._gallerySnaps = [];
     this._galleryUsage = null;
     this._observer = null;
@@ -157,6 +164,7 @@ class SnapshotInboxPanel extends HTMLElement {
       this._started = true;
       this._render();
       this._route();
+      this._subscribe(true);
     }
   }
 
@@ -243,8 +251,11 @@ class SnapshotInboxPanel extends HTMLElement {
     this._title = result.title;
     // Opened from the gallery: move only through the tab it came from.
     const view = params.get("view");
+    const label = params.get("label");
     this._snapshots = result.snapshots.filter(
-      (s) => !view || (view === "saved") === s.saved,
+      (s) =>
+        (!view || (view === "saved") === s.saved) &&
+        (!label || (s.label || "").toLocaleLowerCase() === label.toLocaleLowerCase()),
     );
     if (!this._snapshots.length) {
       this._message(this._t("empty"));
@@ -397,6 +408,7 @@ class SnapshotInboxPanel extends HTMLElement {
         if (entry.entry_id === this._galleryEntry) return;
         this._disarmDeleteAll();
         this._galleryEntry = entry.entry_id;
+        this._galleryLabel = null;
         this._gallerySnaps = [];
         this._galleryUsage = null;
         this._renderGallery();
@@ -404,6 +416,10 @@ class SnapshotInboxPanel extends HTMLElement {
       });
       this.$cams.appendChild(chip);
     }
+
+    const tabList = tab === "saved" ? saved : recent;
+    this._renderLabels(tabList);
+    const filter = this._galleryLabel;
 
     this.$tabRecent.textContent = `${this._t("recent")} · ${recent.length}`;
     this.$tabSaved.textContent = `${this._t("savedTab")} · ${saved.length}`;
@@ -423,16 +439,21 @@ class SnapshotInboxPanel extends HTMLElement {
       { rootMargin: "300px" },
     );
 
-    const list = tab === "saved" ? saved : recent;
+    const list = filter ? tabList.filter((s) => s.label === filter) : tabList;
     // Saved photos are never bulk-deleted: only the Recent tab has the button.
-    this.$deleteAll.hidden = tab !== "recent" || !recent.length;
+    // Hidden while a label filter is on, so it is never read as "delete these".
+    this.$deleteAll.hidden = tab !== "recent" || !recent.length || Boolean(filter);
     this._updateDeleteAll();
     this._renderUsage();
     this.$tools.hidden = this.$deleteAll.hidden && this.$usage.hidden;
 
     this.$grid.textContent = "";
     if (this._entries.length) {
-      this._galleryMessage(list.length ? "" : this._t(tab === "saved" ? "noSaved" : "noRecent"));
+      this._galleryMessage(
+        list.length
+          ? ""
+          : this._t(filter ? "noLabelMatch" : tab === "saved" ? "noSaved" : "noRecent"),
+      );
     }
     let day = null;
     let section = null;
@@ -456,13 +477,42 @@ class SnapshotInboxPanel extends HTMLElement {
         this._hass?.locale?.language || this._hass?.language || undefined,
         { hour: "2-digit", minute: "2-digit", second: "2-digit" },
       );
-      tile.innerHTML = `<img alt="" /><span class="time">${time}</span>${
+      tile.innerHTML = `<img alt="" /><span class="time"><span></span><span class="lbl"></span></span>${
         snap.clip_path ? `<span class="tag">${icon(ICONS.play)}</span>` : ""
       }`;
-      tile.title = time;
+      tile.querySelector(".time span").textContent = time;
+      const lbl = tile.querySelector(".lbl");
+      if (snap.label) lbl.textContent = snap.label;
+      else lbl.remove();
+      tile.title = snap.label ? `${time} · ${snap.label}` : time;
       tile.addEventListener("click", () => this._openFromGallery(snap));
       section.appendChild(tile);
       this._observer.observe(tile);
+    }
+  }
+
+  // Label chips: shown only when the snapshots of the tab have labels.
+  _renderLabels(list) {
+    const counts = new Map();
+    for (const s of list) if (s.label) counts.set(s.label, (counts.get(s.label) || 0) + 1);
+    if (this._galleryLabel && !counts.has(this._galleryLabel)) this._galleryLabel = null;
+    this.$labels.textContent = "";
+    this.$labels.hidden = !counts.size;
+    if (!counts.size) return;
+    const labels = [...counts.keys()].sort((a, b) =>
+      a.localeCompare(b, this._hass?.language || undefined, { sensitivity: "base" }),
+    );
+    for (const value of [null, ...labels]) {
+      const chip = document.createElement("button");
+      chip.className = "lchip" + (value === this._galleryLabel ? " on" : "");
+      chip.textContent = value === null ? this._t("allLabels") : `${value} · ${counts.get(value)}`;
+      chip.addEventListener("click", () => {
+        if (value === this._galleryLabel) return;
+        this._disarmDeleteAll();
+        this._galleryLabel = value;
+        this._renderGallery();
+      });
+      this.$labels.appendChild(chip);
     }
   }
 
@@ -561,6 +611,7 @@ class SnapshotInboxPanel extends HTMLElement {
       file: snap.file,
       view: snap.saved ? "saved" : "recent",
     });
+    if (this._galleryLabel) params.set("label", this._galleryLabel);
     this._navigate(params.toString(), true);
   }
 
@@ -999,7 +1050,9 @@ class SnapshotInboxPanel extends HTMLElement {
     // Say what is on screen, so a photo is never mistaken for a clip.
     const kind = this._videoMode ? this._t("clip") : this._t("photo");
     this.$sub.textContent = snap
-      ? `${kind} · ${this._formatDate(snap.taken_at)} · ${this._index + 1}/${total}`
+      ? [kind, snap.label, this._formatDate(snap.taken_at), `${this._index + 1}/${total}`]
+          .filter(Boolean)
+          .join(" · ")
       : "";
     this.$prev.disabled = !snap || this._index === 0;
     this.$next.disabled = !snap || this._index >= total - 1;
@@ -1111,6 +1164,23 @@ class SnapshotInboxPanel extends HTMLElement {
           color: var(--primary-text-color, #fff);
         }
         .gallery .cam.on { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .labels { display: flex; gap: 8px; padding: 12px 16px 0; overflow-x: auto; }
+        .labels[hidden] { display: none; }
+        .gallery .lchip {
+          flex: none;
+          min-height: 32px;
+          padding: 0 12px;
+          border-radius: 16px;
+          font-size: 13px;
+          background: transparent;
+          border: 1px solid var(--divider-color, rgba(127,127,127,0.3));
+          color: var(--secondary-text-color, #aaa);
+        }
+        .gallery .lchip.on {
+          border-color: var(--primary-color, #03a9f4);
+          color: var(--primary-color, #03a9f4);
+          background: rgba(3,169,244,0.12);
+        }
         .tabs {
           display: flex;
           padding: 4px 8px 0;
@@ -1170,11 +1240,25 @@ class SnapshotInboxPanel extends HTMLElement {
           left: 0;
           right: 0;
           bottom: 0;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px;
           padding: 18px 8px 6px;
           font-size: 12px;
           text-align: left;
           color: #fff;
           background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0.65));
+        }
+        .tile .lbl {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          padding: 2px 8px;
+          border-radius: 10px;
+          background: rgba(0,0,0,0.5);
+          font-size: 11px;
         }
         .tile .tag {
           position: absolute;
@@ -1276,7 +1360,7 @@ class SnapshotInboxPanel extends HTMLElement {
         }
         .titles { flex: 1; min-width: 0; }
         .title { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .sub { font-size: 13px; opacity: 0.8; }
+        .sub { font-size: 13px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         button {
           display: inline-flex;
           align-items: center;
@@ -1399,6 +1483,7 @@ class SnapshotInboxPanel extends HTMLElement {
           <button class="tab on" id="tabRecent"></button>
           <button class="tab" id="tabSaved"></button>
         </div>
+        <div class="labels" id="labels" hidden></div>
         <div class="tools" id="tools" hidden>
           <div class="usage" id="usage" hidden></div>
           <button class="delall" id="deleteAll" hidden></button>
@@ -1453,6 +1538,7 @@ class SnapshotInboxPanel extends HTMLElement {
     this.$tabs = $("tabs");
     this.$tabRecent = $("tabRecent");
     this.$tabSaved = $("tabSaved");
+    this.$labels = $("labels");
     this.$gmsg = $("gmsg");
     this.$grid = $("grid");
     this.$tools = $("tools");
@@ -1537,7 +1623,30 @@ class SnapshotInboxPanel extends HTMLElement {
     }
   }
 
+  // Live refresh of the gallery when snapshots change (new photo, clip ready,
+  // cleanup). Only the camera id travels: the list is asked again.
+  _subscribe(on) {
+    if (!on) {
+      if (this._unsubscribe) this._unsubscribe.then((u) => u()).catch(() => {});
+      this._unsubscribe = null;
+      return;
+    }
+    if (this._unsubscribe || !this._hass?.connection) return;
+    this._unsubscribe = this._hass.connection
+      .subscribeMessage((ev) => {
+        if (this._mode !== "gallery" || ev.entry_id !== this._galleryEntry) return;
+        clearTimeout(this._refreshTimer);
+        this._refreshTimer = setTimeout(() => this._loadGallerySnaps(), 400);
+      }, { type: "snapshot_inbox/subscribe" })
+      .catch(() => {
+        this._unsubscribe = null; // older backend: no live refresh
+        return () => {};
+      });
+  }
+
   disconnectedCallback() {
+    this._subscribe(false);
+    clearTimeout(this._refreshTimer);
     this._listen(false);
     if (this._observer) this._observer.disconnect();
     clearTimeout(this._pollTimer);
@@ -1547,6 +1656,7 @@ class SnapshotInboxPanel extends HTMLElement {
 
   connectedCallback() {
     this._listen(true);
+    if (this._started) this._subscribe(true);
     if (this._started && this._mode === "viewer") this._schedulePendingPoll();
     // Back to the gallery from another page: show what changed meanwhile.
     if (this._started && this._mode === "gallery") this._loadGallery(this._galleryEntry);

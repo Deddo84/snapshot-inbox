@@ -22,20 +22,23 @@ from .const import (
     ATTR_CLIP,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_FILE,
+    ATTR_LABEL,
     DOMAIN,
     SERVICE_CAPTURE,
     SERVICE_DELETE,
+    SERVICE_SET_LABEL,
 )
 from .data import (
     SnapshotInboxConfigEntry,
     async_cleanup,
     async_relocate,
+    async_signal_changed,
     get_loaded_entry,
     get_options,
     media_url,
     viewer_url,
 )
-from .storage import SnapshotFile, new_filename
+from .storage import SnapshotFile, clean_label, new_filename
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,10 +46,20 @@ CAPTURE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Optional(ATTR_CLIP): cv.boolean,
+        # Longer labels are shortened rather than rejected: a notification
+        # must never fail because of a label.
+        vol.Optional(ATTR_LABEL): vol.Any(None, cv.string),
     }
 )
 DELETE_SCHEMA = vol.Schema(
     {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string, vol.Required(ATTR_FILE): cv.string}
+)
+SET_LABEL_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Required(ATTR_FILE): cv.string,
+        vol.Optional(ATTR_LABEL): vol.Any(None, cv.string),
+    }
 )
 
 
@@ -87,6 +100,7 @@ async def _async_record_clip(
             await hass.async_add_executor_job(data.store.settle_clip, name)
         except OSError as err:
             _LOGGER.warning("Could not store the clip of %s: %s", name, err)
+        async_signal_changed(hass, entry.entry_id)  # clip ready (or gone)
         if data.relocate_pending and not data.recording:
             await async_relocate(hass, entry)
 
@@ -109,8 +123,11 @@ async def _async_capture(call: ServiceCall) -> ServiceResponse:
 
     now = dt_util.now()
     name = new_filename(now.replace(tzinfo=None))
+    label = clean_label(call.data.get(ATTR_LABEL))
     async with data.lock:
-        await hass.async_add_executor_job(data.store.write, name, image.content)
+        await hass.async_add_executor_job(
+            data.store.write, name, image.content, label
+        )
 
     record_clip = call.data.get(ATTR_CLIP, options.record_clip)
     if record_clip:
@@ -123,6 +140,7 @@ async def _async_capture(call: ServiceCall) -> ServiceResponse:
         )
 
     await async_cleanup(hass, entry)
+    async_signal_changed(hass, entry.entry_id)
 
     snap = SnapshotFile(name, False, now.replace(tzinfo=None))
     return {
@@ -135,6 +153,7 @@ async def _async_capture(call: ServiceCall) -> ServiceResponse:
         # live view (more-info dialog).
         "live": f"entityId:{data.camera}",
         "taken_at": now.isoformat(),
+        "label": label,
     }
 
 
@@ -151,6 +170,24 @@ async def _async_delete(call: ServiceCall) -> None:
             translation_placeholders={"file": name},
         )
     # A clip still being recorded is removed when it finishes (settle_clip).
+    async_signal_changed(hass, entry.entry_id)
+
+
+async def _async_set_label(call: ServiceCall) -> None:
+    """Set or clear the label of a snapshot (e.g. once a detection is known)."""
+    hass = call.hass
+    entry = get_loaded_entry(hass, call.data[ATTR_CONFIG_ENTRY_ID])
+    name = call.data[ATTR_FILE]
+    snap = await hass.async_add_executor_job(
+        entry.runtime_data.store.set_label, name, call.data.get(ATTR_LABEL)
+    )
+    if snap is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="snapshot_not_found",
+            translation_placeholders={"file": name},
+        )
+    async_signal_changed(hass, entry.entry_id)
 
 
 @callback
@@ -165,4 +202,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, SERVICE_DELETE, _async_delete, schema=DELETE_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SET_LABEL, _async_set_label, schema=SET_LABEL_SCHEMA
     )

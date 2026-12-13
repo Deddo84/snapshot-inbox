@@ -75,6 +75,10 @@
         "config_entry_id": {
           "description": "La telecamera di Snapshot Inbox da cui scattare la foto.",
           "name": "Telecamera"
+        },
+        "label": {
+          "name": "Etichetta",
+          "description": "Breve etichetta facoltativa, mostrata nella galleria e nella card della plancia: ad esempio \"pacco\", \"persona\" o un nome. Al massimo 40 caratteri."
         }
       },
       "name": "Scatta foto"
@@ -92,6 +96,24 @@
         }
       },
       "name": "Elimina foto"
+    },
+    "set_label": {
+      "name": "Imposta etichetta",
+      "description": "Imposta o toglie l'etichetta di una foto, ad esempio quando sai se mostra un pacco o una persona.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Telecamera",
+          "description": "La telecamera di Snapshot Inbox a cui appartiene la foto."
+        },
+        "file": {
+          "name": "File",
+          "description": "Nome del file restituito dall'azione Scatta foto (file)."
+        },
+        "label": {
+          "name": "Etichetta",
+          "description": "Nuova etichetta, al massimo 40 caratteri. Lascia vuoto per toglierla."
+        }
+      }
     }
   }
 }

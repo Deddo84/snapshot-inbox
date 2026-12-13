@@ -297,6 +297,88 @@ class StorageTest(unittest.TestCase):
         self.store.remove_unsaved()
         self.assertFalse(self.root.exists())
 
+    # ----- labels --------------------------------------------------------
+
+    def test_clean_label(self) -> None:
+        self.assertIsNone(storage.clean_label(None))
+        self.assertIsNone(storage.clean_label("   "))
+        self.assertEqual(storage.clean_label("  pacco   grande "), "pacco grande")
+        long = "x" * 100
+        self.assertEqual(len(storage.clean_label(long)), 40)
+
+    def test_label_written_with_photo(self) -> None:
+        name = storage.new_filename(self.now)
+        self.store.write(name, b"jpeg", " Pacco ")
+        meta = self.root / storage.meta_name(name)
+        self.assertTrue(meta.is_file())
+        self.assertTrue(meta.name.startswith("."))  # hidden from the media browser
+        [snap] = self.store.list()
+        self.assertEqual(snap.label, "Pacco")
+        self.assertEqual(self.store.find(name).label, "Pacco")
+
+    def test_no_label_no_file(self) -> None:
+        name = storage.new_filename(self.now)
+        self.store.write(name, b"jpeg", "  ")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), [name, "saved"])
+        self.assertIsNone(self.store.list()[0].label)
+
+    def test_set_label_and_remove(self) -> None:
+        name = self._add(self.now)
+        snap = self.store.set_label(name, "persona")
+        self.assertEqual(snap.label, "persona")
+        self.assertEqual(self.store.find(name).label, "persona")
+        snap = self.store.set_label(name, "")
+        self.assertIsNone(snap.label)
+        self.assertFalse((self.root / storage.meta_name(name)).exists())
+        self.assertIsNone(self.store.set_label("20261202-200000-ffff.jpg", "x"))
+
+    def test_label_follows_save_and_delete(self) -> None:
+        name = storage.new_filename(self.now)
+        self.store.write(name, b"jpeg", "Ika")
+        self.store.set_saved(name, True)
+        self.assertFalse((self.root / storage.meta_name(name)).exists())
+        self.assertTrue((self.root / "saved" / storage.meta_name(name)).is_file())
+        self.assertEqual(self.store.find(name).label, "Ika")
+        self.store.set_label(name, "Adi")  # relabel a saved snapshot
+        self.assertEqual(self.store.list()[0].label, "Adi")
+        self.store.set_saved(name, False)
+        self.assertEqual(self.store.find(name).label, "Adi")
+        self.store.delete(name)
+        self.assertEqual([p.name for p in self.root.iterdir()], ["saved"])
+
+    def test_label_removed_by_cleanup_and_delete_unsaved(self) -> None:
+        old = storage.new_filename(self.now - timedelta(days=8))
+        self.store.write(old, b"jpeg", "pacco")
+        new = storage.new_filename(self.now)
+        self.store.write(new, b"jpeg", "persona")
+        self.store.cleanup(self.now, WEEK, 50)
+        self.assertFalse((self.root / storage.meta_name(old)).exists())
+        self.assertTrue((self.root / storage.meta_name(new)).exists())
+        self.store.delete_unsaved()
+        self.assertFalse((self.root / storage.meta_name(new)).exists())
+
+    def test_orphan_label_removed_after_grace(self) -> None:
+        self.store.ensure_dirs()
+        orphan = self.root / ".20261202-190000-abcd.json"
+        orphan.write_text('{"label": "x"}')
+        fresh = self.root / ".20261202-195959-abcd.json"
+        fresh.write_text('{"label": "y"}')
+        self._age(orphan, 7200)
+        self.store.cleanup(self.now, WEEK, 50)
+        self.assertFalse(orphan.exists())
+        self.assertTrue(fresh.exists())  # its photo may be being written
+
+    def test_broken_label_file_ignored(self) -> None:
+        name = self._add(self.now)
+        (self.root / storage.meta_name(name)).write_text("not json")
+        self.assertIsNone(self.store.list()[0].label)
+
+    def test_remove_unsaved_removes_labels(self) -> None:
+        name = storage.new_filename(self.now)
+        self.store.write(name, b"jpeg", "pacco")
+        self.store.remove_unsaved()
+        self.assertFalse(self.root.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

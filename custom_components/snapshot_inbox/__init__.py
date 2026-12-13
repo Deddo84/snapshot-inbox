@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from homeassistant.components.frontend import async_remove_panel
+from homeassistant.components.frontend import add_extra_js_url, async_remove_panel
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -44,7 +44,7 @@ DATA_PANEL = f"{DOMAIN}_panel"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up the parts shared by all entries: viewer files, API, actions."""
+    """Set up the parts shared by all entries: viewer, card, API, actions."""
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
@@ -52,6 +52,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         ]
     )
+    # Dashboard card, available on every dashboard: no resource to add.
+    add_extra_js_url(hass, f"{STATIC_URL}/snapshot-inbox-card.js?v={VERSION}")
     async_setup_websocket(hass)
     async_setup_services(hass)
     return True

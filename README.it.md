@@ -17,6 +17,8 @@ Ogni notifica conserva **la sua** foto. Toccandola si apre **proprio quella foto
 - **Nessun YAML per configurarla.** La telecamera si aggiunge da *Impostazioni → Dispositivi e servizi*; le regole di pulizia si cambiano dalle opzioni dell'integrazione.
 - **Clip video facoltative.** Qualche secondo di video registrato con ogni foto, con la registrazione di Home Assistant. La notifica arriva comunque subito, con la foto.
 - **Una galleria nella barra laterale.** *Snapshot Inbox* mostra tutte le foto divise per giorno, con le schede *Recenti* e *Salvate*: ritrovi una foto anche dopo aver chiuso la notifica.
+- **Etichette.** Dai un'etichetta alla foto quando la scatti ("pacco", "persona", un nome…) o anche dopo, e filtra la galleria per etichetta.
+- **Una card per la plancia.** Le ultime foto di una o più telecamere in qualsiasi plancia, aggiornate in tempo reale. Niente da installare a parte.
 - **Funziona con qualsiasi entità camera.** Campanelli, telecamere IP, Frigate, Reolink, telecamere generiche.
 - **Android e iOS.** L'azione restituisce tutto quello che serve alla notifica per entrambe le app.
 - **Non lascia niente in giro.** Tutto sta in un'unica cartella multimediale. Togliendo una telecamera vengono eliminate le sue foto non salvate e le cartelle rimaste vuote. Le foto salvate restano finché non le elimini tu.
@@ -93,6 +95,7 @@ Fermati davanti alla porta: dopo una decina di secondi arriva la notifica. Se in
 **More options** *(sezione chiusa)*
 
 - **Video clip**: come nelle opzioni dell'integrazione, sempre, oppure mai.
+- **Label**: etichetta facoltativa salvata con la foto e mostrata nella galleria e nella card della plancia, per esempio "campanello", "movimento" o "pacco". Comoda quando la stessa telecamera ha più automazioni. Vuoto: nessuna etichetta.
 - **Notify even without a photo**: se la telecamera non riesce a scattare, la notifica parte comunque, senza immagine.
 - **Pause after a notification**: secondi in cui i nuovi trigger vengono ignorati, per non ricevere una raffica di notifiche per la stessa visita (predefinito 60).
 
@@ -129,6 +132,7 @@ actions:
   - action: snapshot_inbox.capture
     data:
       config_entry_id: ID_DELLA_VOCE   # scegli la telecamera nell'editor visuale
+      label: persona                   # facoltativa, vedi Etichette
     response_variable: snap
   - action: notify.mobile_app_il_tuo_telefono
     data:
@@ -158,6 +162,7 @@ L'azione restituisce:
 | `camera`   | L'entità camera usata.                                        |
 | `live`     | `entityId:<camera>`: come `uri` di un'azione della notifica apre la diretta della telecamera (app Android). |
 | `taken_at` | Ora dello scatto (ISO 8601).                                  |
+| `label`    | L'etichetta della foto, oppure `null`.                        |
 
 ### Eliminare una foto da un'automazione
 
@@ -215,6 +220,42 @@ La clip viene registrata in sottofondo con `camera.record` di Home Assistant, qu
 
 Non ti serve nella barra laterale? Nascondila come qualsiasi altra voce: tieni premuto il titolo della barra laterale (oppure dalle impostazioni del tuo profilo). Le notifiche continuano ad aprire il visore comunque.
 
+### Etichette
+
+L'etichetta è una breve parola salvata con la foto: `pacco`, `persona`, `Anna`, `movimento`… Compare sulla foto nella galleria, nel visore e nella card della plancia; nella galleria, appena le foto di una scheda hanno un'etichetta, compaiono i pulsanti per filtrarle.
+
+- **Mentre scatti:** aggiungi `label` a `snapshot_inbox.capture` (oppure compila *Label* nel blueprint).
+- **Dopo:** chiama `snapshot_inbox.set_label` con il `file` restituito dallo scatto, per esempio quando il tuo sistema di riconoscimento ha capito se era un pacco o una persona. Un'etichetta vuota la toglie.
+
+```yaml
+- action: snapshot_inbox.set_label
+  data:
+    config_entry_id: ID_DELLA_VOCE
+    file: "{{ snap.file }}"
+    label: pacco
+```
+
+Le etichette arrivano a 40 caratteri; quelle più lunghe vengono accorciate, così una notifica non fallisce mai per colpa dell'etichetta.
+
+### Card per la plancia
+
+<p align="center"><img src="docs/images/card.png" alt="Due card di Snapshot Inbox in una plancia: le ultime foto della porta di casa e solo quelle con l'etichetta pacco" width="860"></p>
+
+L'integrazione aggiunge la card **Snapshot Inbox** a tutte le plance: non c'è nessuna risorsa da aggiungere. La trovi in *Aggiungi scheda* (ha l'editor visuale), oppure in YAML:
+
+```yaml
+type: custom:snapshot-inbox-card
+title: Ingresso            # facoltativo
+cameras:                   # facoltativo, predefinito: tutte le telecamere di Snapshot Inbox
+  - camera.porta_di_casa
+label: pacco               # facoltativo, solo le foto con questa etichetta
+show: all                  # all (predefinito), recent oppure saved
+count: 6                   # da 1 a 30, predefinito 6
+columns: 3                 # facoltativo, predefinito: quante ne stanno, a righe complete
+```
+
+Ogni foto mostra quando è stata scattata, l'etichetta, la telecamera (se sono più di una), ▶ se c'è la clip e un segnalibro se è salvata. Toccandola si apre nel visore, e con Indietro torni alla plancia. La card si aggiorna da sola quando una foto viene scattata, salvata, eliminata o pulita. Le foto si caricano con link firmati, come ovunque nell'integrazione.
+
 ### Pulizia
 
 Per ogni telecamera, nelle opzioni dell'integrazione:
@@ -226,7 +267,7 @@ La pulizia parte dopo ogni foto e ogni ora. Le clip se ne vanno con la loro foto
 
 ## Dove sono i file
 
-`<media>/snapshot_inbox/<telecamera>/` per le foto recenti (`.jpg`) e le clip (`.mp4`), e `<media>/snapshot_inbox/<telecamera>/saved/` per quelle salvate, dove `<telecamera>` è il nome della voce in forma leggibile (per esempio `porta_di_casa`). Rinominando la voce (*Impostazioni → Dispositivi e servizi → Snapshot Inbox → ⋮ → Rinomina*) la cartella si rinomina con lei. Le cartelle create dalle versioni precedenti alla 0.4 (con il codice della voce come nome) vengono rinominate in automatico con l'aggiornamento.
+`<media>/snapshot_inbox/<telecamera>/` per le foto recenti (`.jpg`), le clip (`.mp4`) e le etichette (un piccolo file `.json` nascosto accanto alla foto, che il browser multimediale non mostra), e `<media>/snapshot_inbox/<telecamera>/saved/` per quelle salvate, dove `<telecamera>` è il nome della voce in forma leggibile (per esempio `porta_di_casa`). Rinominando la voce (*Impostazioni → Dispositivi e servizi → Snapshot Inbox → ⋮ → Rinomina*) la cartella si rinomina con lei. Le cartelle create dalle versioni precedenti alla 0.4 (con il codice della voce come nome) vengono rinominate in automatico con l'aggiornamento.
 
 Non viene scritto nient'altro da nessuna parte: niente file in `config`, `www` o altrove.
 

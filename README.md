@@ -17,6 +17,8 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 - **No YAML setup.** Add a camera from *Settings → Devices & services*. Cleanup rules are editable from the integration options.
 - **Optional video clips.** A few seconds of video recorded with each snapshot, using Home Assistant's own recording. The notification still arrives instantly with the photo.
 - **A gallery in the sidebar.** *Snapshot Inbox* lists every photo by day, with *Recent* and *Saved* tabs, so you can find a photo even after dismissing its notification.
+- **Labels.** Tag a photo when you take it ("package", "person", a name…) or later, and filter the gallery by label.
+- **A dashboard card.** The latest photos of one or more cameras on any dashboard, updated live. Nothing to install separately.
 - **Works with any camera entity.** Doorbells, IP cameras, Frigate, Reolink, generic cameras.
 - **Android and iOS.** The capture action returns everything a notification needs for both apps.
 - **Nothing left behind.** Everything lives in one media folder. Removing a camera deletes its unsaved photos and the folders left empty. Saved photos are kept until you delete them.
@@ -36,7 +38,7 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 - **Triggers:** binary sensors (person, visitor, motion…) when they turn on, and event entities (doorbell press…).
 - **Phones and notify groups:** any number of Companion app phones, plus notify actions such as a group.
 - **Presence confirmation (optional):** the photo is taken at once (or after a short delay); a few seconds later the notification is sent only if someone is still there, otherwise the photo is deleted. People just walking past don't notify you.
-- **Live button** (Android), **video clip** on/off, **immediate delivery**, a **pause** between notifications, and a notification without the picture if the camera can't take one.
+- **Live button** (Android), **video clip** on/off, a **label** for the photos, **immediate delivery**, a **pause** between notifications, and a notification without the picture if the camera can't take one.
 
 ## Requirements
 
@@ -71,6 +73,7 @@ actions:
   - action: snapshot_inbox.capture
     data:
       config_entry_id: YOUR_ENTRY_ID   # pick the camera in the UI editor
+      label: person                    # optional, see Labels
     response_variable: snap
   - action: notify.mobile_app_your_phone
     data:
@@ -100,6 +103,7 @@ The action returns:
 | `camera`   | Camera entity used.                                          |
 | `live`     | `entityId:<camera>`: as the `uri` of a notification action, opens the camera live view (Android companion app). |
 | `taken_at` | Capture time (ISO 8601).                                     |
+| `label`    | The label of the photo, or `null`.                           |
 
 ### Deleting a snapshot from an automation
 
@@ -157,6 +161,42 @@ The clip is recorded in the background with Home Assistant's `camera.record`, so
 
 Don't need it in the sidebar? Hide it like any other item: long‑press the sidebar title (or *Settings → your profile → Change the order and hide items from the sidebar*). Notifications keep opening the viewer either way.
 
+### Labels
+
+A label is a short tag saved with a photo: `package`, `person`, `Anna`, `motion`… It is shown on the photo in the gallery, in the viewer and on the dashboard card, and the gallery gets chips to filter by label as soon as the photos of a tab have one.
+
+- **When taking the photo:** add `label` to `snapshot_inbox.capture` (or fill *Label* in the blueprint, handy when one camera has several automations).
+- **Later:** call `snapshot_inbox.set_label` with the `file` returned by the capture, for example once your detection knows whether it was a package or a person. An empty label removes it.
+
+```yaml
+- action: snapshot_inbox.set_label
+  data:
+    config_entry_id: YOUR_ENTRY_ID
+    file: "{{ snap.file }}"
+    label: package
+```
+
+Labels are up to 40 characters; longer ones are shortened, so a notification never fails because of a label.
+
+### Dashboard card
+
+<p align="center"><img src="docs/images/card.png" alt="Two Snapshot Inbox cards on a dashboard: the latest photos of the front door, and only the ones labelled package" width="860"></p>
+
+The integration adds the **Snapshot Inbox** card to every dashboard: no resource to add. Pick it from *Add card* (it has a visual editor) or write it in YAML:
+
+```yaml
+type: custom:snapshot-inbox-card
+title: Front door          # optional
+cameras:                   # optional, default: every Snapshot Inbox camera
+  - camera.front_door
+label: package             # optional, only photos with this label
+show: all                  # all (default), recent or saved
+count: 6                   # 1 to 30, default 6
+columns: 3                 # optional, default: as many as fit, in full rows
+```
+
+Each photo shows when it was taken, its label, the camera (with more than one), ▶ for a clip and a bookmark if it is saved. A tap opens it in the viewer, and Back returns to the dashboard. The card updates by itself when a photo is taken, saved, deleted or cleaned up. Photos are loaded through signed links, like everywhere else.
+
 ### Cleanup
 
 Per camera, in the integration options:
@@ -168,7 +208,7 @@ Cleanup runs after each capture and every hour. Clips go together with their pho
 
 ## Where the files are
 
-`<media>/snapshot_inbox/<camera>/` for recent photos (`.jpg`) and clips (`.mp4`), and `<media>/snapshot_inbox/<camera>/saved/` for saved ones, where `<camera>` is the name of the entry in readable form (for example `front_door`). Rename the entry (*Settings → Devices & services → Snapshot Inbox → ⋮ → Rename*) and the folder is renamed with it. Folders created by versions before 0.4 (named after the entry id) are renamed automatically on update.
+`<media>/snapshot_inbox/<camera>/` for recent photos (`.jpg`), clips (`.mp4`) and labels (a small hidden `.json` next to the photo, not listed by the media browser), and `<media>/snapshot_inbox/<camera>/saved/` for saved ones, where `<camera>` is the name of the entry in readable form (for example `front_door`). Rename the entry (*Settings → Devices & services → Snapshot Inbox → ⋮ → Rename*) and the folder is renamed with it. Folders created by versions before 0.4 (named after the entry id) are renamed automatically on update.
 
 Nothing else is written anywhere: no files in `config`, `www` or elsewhere.
 

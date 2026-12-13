@@ -11,8 +11,9 @@ from typing import Any
 from urllib.parse import urlencode
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
@@ -35,6 +36,7 @@ from .const import (
     MIN_RETENTION_MINUTES,
     PANEL_URL_PATH,
     SAVED_SUBDIR,
+    SIGNAL_CHANGED,
 )
 from .storage import SnapshotFile, SnapshotStore, clip_name
 
@@ -198,6 +200,13 @@ async def async_relocate(hass: HomeAssistant, entry: SnapshotInboxConfigEntry) -
     hass.config_entries.async_update_entry(
         entry, data={**entry.data, CONF_FOLDER: target}
     )
+    async_signal_changed(hass, entry.entry_id)  # media paths changed
+
+
+@callback
+def async_signal_changed(hass: HomeAssistant, entry_id: str) -> None:
+    """Tell open galleries and dashboard cards that a camera changed."""
+    async_dispatcher_send(hass, SIGNAL_CHANGED, entry_id)
 
 
 def viewer_url(entry_id: str, name: str) -> str:
@@ -218,3 +227,4 @@ async def async_cleanup(hass: HomeAssistant, entry: SnapshotInboxConfigEntry) ->
     )
     if removed:
         _LOGGER.debug("Removed %s old snapshots for %s", removed, entry.title)
+        async_signal_changed(hass, entry.entry_id)

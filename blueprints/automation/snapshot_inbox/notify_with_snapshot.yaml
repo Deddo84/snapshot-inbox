@@ -167,6 +167,16 @@ blueprint:
                   value: "on"
                 - label: Never
                   value: "off"
+        label:
+          name: Label
+          description: >-
+            Optional tag saved with the photo and shown in the gallery and on
+            the dashboard card, for example "doorbell", "motion" or "package"
+            (useful when one camera has several automations). Leave empty
+            for none.
+          default: ""
+          selector:
+            text:
         notify_without_photo:
           name: Notify even without a photo
           description: >-
@@ -215,6 +225,7 @@ variables:
   confirm_entity: !input confirm_entity
   confirm_grace: !input confirm_grace
   clip_mode: !input clip_mode
+  label_input: !input label
   notify_without_photo: !input notify_without_photo
   cooldown: !input cooldown
   # The sensor that confirms presence: the chosen one, otherwise the
@@ -227,6 +238,9 @@ variables:
     {%- set d = {'config_entry_id': camera_entry} -%}
     {%- if clip_mode in ['on', 'off'] -%}
       {%- set d = dict(d, clip=(clip_mode == 'on')) -%}
+    {%- endif -%}
+    {%- if (label_input | default('', true) | string | trim) != '' -%}
+      {%- set d = dict(d, label=(label_input | string | trim)) -%}
     {%- endif -%}
     {{ d }}
   targets: >-

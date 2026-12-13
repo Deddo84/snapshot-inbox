@@ -9,6 +9,11 @@ capture:
       required: false
       selector:
         boolean:
+    label:
+      required: false
+      example: "package"
+      selector:
+        text:
 delete:
   fields:
     config_entry_id:
@@ -19,5 +24,22 @@ delete:
     file:
       required: true
       example: "{{ snap.file }}"
+      selector:
+        text:
+set_label:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: snapshot_inbox
+    file:
+      required: true
+      example: "{{ snap.file }}"
+      selector:
+        text:
+    label:
+      required: false
+      example: "person"
       selector:
         text:
