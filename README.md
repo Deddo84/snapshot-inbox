@@ -2,7 +2,6 @@
 
 # Snapshot Inbox
 
-[![Marketplace](https://img.shields.io/badge/Marketplace-custom%20repository-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Validate](https://github.com/Deddo84/snapshot-inbox/actions/workflows/validate.yml/badge.svg)](https://github.com/Deddo84/snapshot-inbox/actions/workflows/validate.yml)
 
 🇮🇹 [Leggi in italiano](README.it.md), con una guida passo passo.
@@ -25,7 +24,7 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 
 ## Quick start
 
-1. Install **Snapshot Inbox** from the Marketplace ([details below](#installation)) and add your camera in *Settings → Devices & services*.
+1. Search for **Snapshot Inbox** in the Marketplace (or HACS) and install it ([details below](#installation)) and add your camera in *Settings → Devices & services*.
 2. Import the blueprint and create an automation from it: pick what triggers it, the camera and your phones.
 
    [![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FDeddo84%2Fsnapshot-inbox%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fsnapshot_inbox%2Fnotify_with_snapshot.yaml)
@@ -50,15 +49,14 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 
 ### Marketplace (Home Assistant 2026.11 or newer)
 
-1. *Settings → Marketplace* → **Add from link** (upper‑right corner) → enter `Deddo84/snapshot-inbox` → **Add**.
-2. Open **Snapshot Inbox** in the list → **Install**, check the version → **Install**. If Home Assistant asks for a restart in *Settings → System → Repairs*, restart.
+1. *Settings → Marketplace* → search for **Snapshot Inbox** and open it.
+2. **Install**, check the version → **Install**. If Home Assistant asks for a restart in *Settings → System → Repairs*, restart.
 3. *Settings → Devices & services → Add integration → Snapshot Inbox* and pick your camera. Repeat for more cameras.
 
 ### HACS (Home Assistant before 2026.11)
 
-1. HACS → ⋮ → **Custom repositories** → add `https://github.com/Deddo84/snapshot-inbox`, type **Integration**.
-2. Download **Snapshot Inbox** and restart Home Assistant.
-3. Add the integration as in step 3 above.
+1. Open HACS → search for **Snapshot Inbox** → **Download**, then restart Home Assistant.
+2. Add the integration as in step 3 above.
 
 ### Manual
 

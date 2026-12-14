@@ -2,7 +2,6 @@
 
 # Snapshot Inbox
 
-[![Marketplace](https://img.shields.io/badge/Marketplace-custom%20repository-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Validate](https://github.com/Deddo84/snapshot-inbox/actions/workflows/validate.yml/badge.svg)](https://github.com/Deddo84/snapshot-inbox/actions/workflows/validate.yml)
 
 🇬🇧 [English version](README.md)
@@ -33,8 +32,8 @@ Esempio completo: **il citofono**. Quando c'è qualcuno davanti alla porta arriv
 
 Serve Home Assistant **2026.11** o successivo (per le versioni precedenti vedi [Installazione](#installazione)).
 
-1. *Impostazioni → Marketplace* → pulsante in alto a destra per aggiungere da link (*Add from link*) → scrivi `Deddo84/snapshot-inbox` → conferma.
-2. Apri **Snapshot Inbox** nell'elenco → installa, controlla la versione e conferma. Se Home Assistant chiede un riavvio in *Impostazioni → Sistema → Riparazioni*, riavvia.
+1. *Impostazioni → Marketplace* → cerca **Snapshot Inbox** e aprila.
+2. Installa, controlla la versione e conferma. Se Home Assistant chiede un riavvio in *Impostazioni → Sistema → Riparazioni*, riavvia.
 
 ### 2. Aggiungi la telecamera
 
@@ -109,15 +108,14 @@ Fermati davanti alla porta: dopo una decina di secondi arriva la notifica. Se in
 
 ### Marketplace (Home Assistant 2026.11 o successivo)
 
-1. *Impostazioni → Marketplace* → pulsante in alto a destra per aggiungere da link (*Add from link*) → scrivi `Deddo84/snapshot-inbox` → conferma.
-2. Apri **Snapshot Inbox** nell'elenco → installa, controlla la versione e conferma. Se Home Assistant chiede un riavvio in *Impostazioni → Sistema → Riparazioni*, riavvia.
+1. *Impostazioni → Marketplace* → cerca **Snapshot Inbox** e aprila.
+2. Installa, controlla la versione e conferma. Se Home Assistant chiede un riavvio in *Impostazioni → Sistema → Riparazioni*, riavvia.
 3. *Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Snapshot Inbox* e scegli la telecamera. Ripeti per le altre telecamere.
 
 ### HACS (Home Assistant prima della 2026.11)
 
-1. HACS → ⋮ → *Custom repositories* → aggiungi `https://github.com/Deddo84/snapshot-inbox`, tipo *Integration*.
-2. Scarica **Snapshot Inbox** e riavvia Home Assistant.
-3. Aggiungi l'integrazione come al punto 3 qui sopra.
+1. Apri HACS → cerca **Snapshot Inbox** → scarica (*Download*), poi riavvia Home Assistant.
+2. Aggiungi l'integrazione come al punto 3 qui sopra.
 
 ### Manuale
 
