@@ -18,6 +18,10 @@ from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_AI_ENTITY,
+    CONF_AI_LABEL,
+    CONF_AI_LABELS,
+    CONF_AI_SECTION,
     CONF_CAMERA,
     CONF_CLIP_DURATION,
     CONF_CLIP_LOOKBACK,
@@ -35,7 +39,7 @@ from .const import (
     MAX_CLIP_LOOKBACK,
     MIN_CLIP_DURATION,
 )
-from .data import get_options
+from .data import clean_ai_labels, default_ai_labels, get_options
 
 
 def _timedelta_to_duration(delta: timedelta) -> dict[str, int]:
@@ -54,7 +58,8 @@ def _number(min_value: int, max_value: int, unit: str | None = None) -> selector
     return selector.NumberSelector(config)
 
 
-def _options_schema(entry: ConfigEntry | None) -> vol.Schema:
+def _options_schema(entry: ConfigEntry | None, language: str) -> vol.Schema:
+    ai_label, ai_entity, ai_labels = False, None, []
     if entry is not None:
         opts = get_options(entry)
         retention = _timedelta_to_duration(opts.retention)
@@ -62,6 +67,9 @@ def _options_schema(entry: ConfigEntry | None) -> vol.Schema:
         record_clip = opts.record_clip
         clip_duration = opts.clip_duration
         clip_lookback = opts.clip_lookback
+        ai_label = opts.ai_label
+        ai_entity = opts.ai_entity
+        ai_labels = opts.ai_labels
     else:
         retention = DEFAULT_RETENTION
         max_snapshots = DEFAULT_MAX_SNAPSHOTS
@@ -91,12 +99,42 @@ def _options_schema(entry: ConfigEntry | None) -> vol.Schema:
                 ),
                 {"collapsed": not record_clip},
             ),
+            vol.Required(CONF_AI_SECTION): section(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_AI_LABEL, default=ai_label
+                        ): selector.BooleanSelector(),
+                        vol.Optional(
+                            CONF_AI_ENTITY,
+                            description={"suggested_value": ai_entity},
+                        ): selector.EntitySelector(
+                            selector.EntitySelectorConfig(
+                                filter=selector.EntityFilterSelectorConfig(
+                                    domain="ai_task",
+                                    supported_features=[
+                                        "ai_task.AITaskEntityFeature.SUPPORT_ATTACHMENTS"
+                                    ],
+                                )
+                            )
+                        ),
+                        vol.Optional(
+                            CONF_AI_LABELS,
+                            default=ai_labels or default_ai_labels(language),
+                        ): selector.TextSelector(
+                            selector.TextSelectorConfig(multiple=True)
+                        ),
+                    }
+                ),
+                {"collapsed": not ai_label},
+            ),
         }
     )
 
 
 def _clean_options(user_input: dict[str, Any]) -> dict[str, Any]:
     clip = user_input.get(CONF_CLIP_SECTION) or {}
+    ai = user_input.get(CONF_AI_SECTION) or {}
     return {
         CONF_RETENTION: user_input[CONF_RETENTION],
         CONF_MAX_SNAPSHOTS: int(user_input[CONF_MAX_SNAPSHOTS]),
@@ -104,6 +142,11 @@ def _clean_options(user_input: dict[str, Any]) -> dict[str, Any]:
             CONF_RECORD_CLIP: bool(clip.get(CONF_RECORD_CLIP, DEFAULT_RECORD_CLIP)),
             CONF_CLIP_DURATION: int(clip.get(CONF_CLIP_DURATION, DEFAULT_CLIP_DURATION)),
             CONF_CLIP_LOOKBACK: int(clip.get(CONF_CLIP_LOOKBACK, DEFAULT_CLIP_LOOKBACK)),
+        },
+        CONF_AI_SECTION: {
+            CONF_AI_LABEL: bool(ai.get(CONF_AI_LABEL, False)),
+            CONF_AI_ENTITY: ai.get(CONF_AI_ENTITY) or None,
+            CONF_AI_LABELS: clean_ai_labels(ai.get(CONF_AI_LABELS)),
         },
     }
 
@@ -153,14 +196,24 @@ class SnapshotInboxConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class SnapshotInboxOptionsFlow(OptionsFlow):
-    """Cleanup rules and video clips."""
+    """Cleanup rules, video clips and automatic labels."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Edit the options."""
+        errors: dict[str, str] = {}
+        schema = _options_schema(self.config_entry, self.hass.config.language)
         if user_input is not None:
-            return self.async_create_entry(data=_clean_options(user_input))
+            options = _clean_options(user_input)
+            ai = options[CONF_AI_SECTION]
+            if ai[CONF_AI_LABEL] and not ai[CONF_AI_ENTITY]:
+                errors["base"] = "ai_entity_required"
+            elif ai[CONF_AI_LABEL] and not ai[CONF_AI_LABELS]:
+                errors["base"] = "ai_labels_required"
+            else:
+                return self.async_create_entry(data=options)
+            schema = self.add_suggested_values_to_schema(schema, user_input)
         return self.async_show_form(
-            step_id="init", data_schema=_options_schema(self.config_entry)
+            step_id="init", data_schema=schema, errors=errors
         )

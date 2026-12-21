@@ -58,10 +58,28 @@
             },
             "description": "Un breve video registrato insieme a ogni foto. La notifica mostra comunque subito la foto; la clip compare nel visore appena è pronta. Usa la registrazione di Home Assistant, quindi la telecamera deve supportare lo streaming.",
             "name": "Clip video"
+          },
+          "ai": {
+            "name": "Etichette automatiche (IA)",
+            "description": "Un servizio di IA che hai già configurato in Home Assistant guarda ogni nuova foto e sceglie una delle tue etichette. La foto viene inviata a quel servizio: con un servizio cloud esce dalla tua rete, con un modello locale no. La notifica non viene mai ritardata: l'etichetta compare qualche secondo dopo.",
+            "data": {
+              "ai_label": "Etichetta ogni foto in automatico",
+              "ai_entity": "Servizio di IA",
+              "ai_labels": "Etichette"
+            },
+            "data_description": {
+              "ai_label": "Si può anche attivare o disattivare per una singola foto con il campo Etichetta IA dell'azione. Un'etichetta data dall'automazione non viene mai sostituita.",
+              "ai_entity": "Sono elencate solo le entità AI Task che accettano immagini.",
+              "ai_labels": "L'IA può scegliere solo tra queste. Se nessuna va bene, la foto resta senza etichetta."
+            }
           }
         },
         "title": "Opzioni di Snapshot Inbox"
       }
+    },
+    "error": {
+      "ai_entity_required": "Scegli il servizio di IA che guarderà le foto, oppure disattiva le etichette automatiche.",
+      "ai_labels_required": "Aggiungi almeno un'etichetta, oppure disattiva le etichette automatiche."
     }
   },
   "services": {
@@ -78,7 +96,11 @@
         },
         "label": {
           "name": "Etichetta",
-          "description": "Breve etichetta facoltativa, mostrata nella galleria e nella card della plancia: ad esempio \"pacco\", \"persona\" o un nome. Al massimo 40 caratteri."
+          "description": "Breve etichetta facoltativa, mostrata nella galleria e nella card della plancia: ad esempio \"pacco\", \"persona\" o un nome. Al massimo 40 caratteri. Ha la precedenza sull'etichetta automatica."
+        },
+        "ai_label": {
+          "name": "Etichetta IA",
+          "description": "Fa etichettare questa foto dal servizio di IA scelto nelle opzioni della telecamera. Se non impostato, vale l'opzione della telecamera. Ignorato se è già indicata un'etichetta."
         }
       },
       "name": "Scatta foto"
@@ -112,6 +134,27 @@
         "label": {
           "name": "Etichetta",
           "description": "Nuova etichetta, al massimo 40 caratteri. Lascia vuoto per toglierla."
+        }
+      }
+    }
+  },
+  "entity": {
+    "image": {
+      "last_photo": {
+        "name": "Ultima foto"
+      }
+    },
+    "event": {
+      "snapshot": {
+        "name": "Scatto",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "captured": "Foto scattata",
+              "labeled": "Etichettata",
+              "clip_ready": "Clip pronta"
+            }
+          }
         }
       }
     }

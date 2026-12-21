@@ -12,11 +12,13 @@ Ogni notifica conserva **la sua** foto. Toccandola si apre **proprio quella foto
 
 <p align="center"><img src="docs/images/overview.png" alt="Una notifica con la sua foto, la stessa foto ingrandita nel visore e la galleria nella barra laterale" width="860"></p>
 
-- **Privacy prima di tutto.** Le foto restano nella cartella multimediale locale e si vedono solo attraverso i link firmati di Home Assistant. Niente passa da `/local` (`www`), niente esce dalla tua rete.
+- **Privacy prima di tutto.** Le foto restano nella cartella multimediale locale e si vedono solo attraverso i link firmati di Home Assistant. Niente passa da `/local` (`www`) e niente esce dalla tua rete, a meno che tu non attivi le etichette automatiche con un servizio di IA cloud.
 - **Nessun YAML per configurarla.** La telecamera si aggiunge da *Impostazioni → Dispositivi e servizi*; le regole di pulizia si cambiano dalle opzioni dell'integrazione.
 - **Clip video facoltative.** Qualche secondo di video registrato con ogni foto, con la registrazione di Home Assistant. La notifica arriva comunque subito, con la foto.
 - **Una galleria nella barra laterale.** *Snapshot Inbox* mostra tutte le foto divise per giorno, con le schede *Recenti* e *Salvate*: ritrovi una foto anche dopo aver chiuso la notifica.
 - **Etichette.** Dai un'etichetta alla foto quando la scatti ("pacco", "persona", un nome…) o anche dopo, e filtra la galleria per etichetta.
+- **Etichette automatiche con l'IA (facoltative).** Un servizio di IA che usi già in Home Assistant, locale o cloud, sceglie l'etichetta di ogni foto tra quelle che decidi tu. Spente finché non le attivi.
+- **Entità native.** Per ogni telecamera un'entità immagine con l'ultima foto e un'entità evento che scatta a ogni foto, pronte per plance e automazioni.
 - **Una card per la plancia.** Le ultime foto di una o più telecamere in qualsiasi plancia, aggiornate in tempo reale. Niente da installare a parte.
 - **Funziona con qualsiasi entità camera.** Campanelli, telecamere IP, Frigate, Reolink, telecamere generiche.
 - **Android e iOS.** L'azione restituisce tutto quello che serve alla notifica per entrambe le app.
@@ -161,6 +163,7 @@ L'azione restituisce:
 | `live`     | `entityId:<camera>`: come `uri` di un'azione della notifica apre la diretta della telecamera (app Android). |
 | `taken_at` | Ora dello scatto (ISO 8601).                                  |
 | `label`    | L'etichetta della foto, oppure `null`.                        |
+| `ai_label` | `true` se tra qualche secondo arriverà un'[etichetta automatica](#etichette-automatiche-ia). |
 
 ### Eliminare una foto da un'automazione
 
@@ -235,6 +238,53 @@ L'etichetta è una breve parola salvata con la foto: `pacco`, `persona`, `Anna`,
 
 Le etichette arrivano a 40 caratteri; quelle più lunghe vengono accorciate, così una notifica non fallisce mai per colpa dell'etichetta.
 
+### Etichette automatiche (IA)
+
+Si attivano per ogni telecamera nelle opzioni dell'integrazione (sezione *Etichette automatiche (IA)*):
+
+- **Servizio di IA**: un'entità [AI Task](https://www.home-assistant.io/integrations/ai_task/) che accetta immagini, di un'integrazione di IA che hai già configurato.
+- **Etichette**: le uniche risposte che l'IA può dare, per esempio `persona`, `pacco`, `corriere`. Se nessuna va bene, la foto resta senza etichetta.
+
+La notifica non viene mai ritardata: la foto parte subito e l'etichetta compare qualche secondo dopo nella galleria, nel visore (anche se è già aperto) e nella card. Se l'IA non risponde, la foto resta semplicemente senza etichetta e nel registro compare un avviso.
+
+- L'etichetta data dalla tua automazione ha sempre la precedenza: in quel caso l'IA non viene nemmeno interpellata.
+- Con `ai_label: true` o `ai_label: false` in `snapshot_inbox.capture` cambi l'opzione per una singola foto.
+- **Privacy:** la foto viene inviata al servizio che scegli. Con un servizio cloud esce dalla tua rete e valgono le condizioni di quel servizio; con un modello locale che accetta immagini no.
+- **Consumo:** una richiesta per ogni foto scattata, comprese quelle che il blueprint elimina perché non c'era più nessuno.
+
+L'IA può sbagliare: usa le etichette per ritrovare e filtrare le foto, non per aprire porte o disinserire allarmi.
+
+### Entità
+
+Ogni telecamera ha un dispositivo con due entità:
+
+- **Ultima foto** (`image`): la foto più recente, che resta anche dopo un riavvio. Si usa in qualsiasi card con immagine. Attributi: `file`, `label`, `saved`, `url`.
+- **Scatto** (`event`): scatta con il tipo `captured` (foto scattata), `labeled` (etichetta assegnata, da te o dall'IA) o `clip_ready` (clip pronta). Attributi: `file`, `image`, `url`, `label`.
+
+Per esempio, per sapere quando arriva un pacco:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.porta_di_casa_scatto
+    not_from: unavailable
+    not_to: [unavailable, unknown]
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state.attributes.event_type == 'labeled'
+         and trigger.to_state.attributes.label == 'pacco' }}
+actions:
+  - action: notify.mobile_app_il_tuo_telefono
+    data:
+      title: Porta di casa
+      message: È arrivato un pacco.
+      data:
+        image: "{{ trigger.to_state.attributes.image }}"
+        clickAction: "{{ trigger.to_state.attributes.url }}"
+        url: "{{ trigger.to_state.attributes.url }}"
+```
+
 ### Card per la plancia
 
 <p align="center"><img src="docs/images/card.png" alt="Due card di Snapshot Inbox in una plancia: le ultime foto della porta di casa e solo quelle con l'etichetta pacco" width="860"></p>
@@ -273,7 +323,8 @@ Non viene scritto nient'altro da nessuna parte: niente file in `config`, `www` o
 
 - Le foto sono raggiungibili solo dagli utenti che hanno fatto l'accesso a Home Assistant (la cartella multimediale richiede l'autenticazione; il visore usa link firmati di breve durata).
 - Qualsiasi utente con accesso può vedere, salvare ed eliminare le foto nel visore.
-- Nessun servizio cloud, nessuna richiesta esterna.
+- Nessun servizio cloud e nessuna richiesta esterna, con una sola eccezione, spenta finché non la attivi: le [etichette automatiche](#etichette-automatiche-ia) inviano ogni foto al servizio di IA che scegli.
+- La diagnostica scaricabile contiene solo opzioni e conteggi: niente foto, nomi o etichette.
 
 ## Licenza
 

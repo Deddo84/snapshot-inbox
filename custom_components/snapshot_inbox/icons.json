@@ -1,9 +1,22 @@
 {
+  "entity": {
+    "event": {
+      "snapshot": {
+        "default": "mdi:camera-burst"
+      }
+    },
+    "image": {
+      "last_photo": {
+        "default": "mdi:image-outline"
+      }
+    }
+  },
   "options": {
     "step": {
       "init": {
         "sections": {
-          "clip": "mdi:filmstrip"
+          "clip": "mdi:filmstrip",
+          "ai": "mdi:creation-outline"
         }
       }
     }

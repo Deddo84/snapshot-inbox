@@ -18,12 +18,17 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
+from .ai import async_label_snapshot
 from .const import (
+    ATTR_AI_LABEL,
     ATTR_CLIP,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_FILE,
     ATTR_LABEL,
     DOMAIN,
+    EVENT_CAPTURED,
+    EVENT_CLIP_READY,
+    EVENT_LABELED,
     SERVICE_CAPTURE,
     SERVICE_DELETE,
     SERVICE_SET_LABEL,
@@ -31,6 +36,7 @@ from .const import (
 from .data import (
     SnapshotInboxConfigEntry,
     async_cleanup,
+    async_fire_event,
     async_relocate,
     async_signal_changed,
     get_loaded_entry,
@@ -49,6 +55,7 @@ CAPTURE_SCHEMA = vol.Schema(
         # Longer labels are shortened rather than rejected: a notification
         # must never fail because of a label.
         vol.Optional(ATTR_LABEL): vol.Any(None, cv.string),
+        vol.Optional(ATTR_AI_LABEL): cv.boolean,
     }
 )
 DELETE_SCHEMA = vol.Schema(
@@ -78,6 +85,7 @@ async def _async_record_clip(
     data = entry.runtime_data
     path = data.store.recording_path(name)
     data.recording.add(name)
+    has_clip = False
     try:
         await hass.services.async_call(
             "camera",
@@ -97,10 +105,16 @@ async def _async_record_clip(
     finally:
         data.recording.discard(name)
         try:
-            await hass.async_add_executor_job(data.store.settle_clip, name)
+            has_clip = await hass.async_add_executor_job(
+                data.store.settle_clip, name
+            )
         except OSError as err:
             _LOGGER.warning("Could not store the clip of %s: %s", name, err)
         async_signal_changed(hass, entry.entry_id)  # clip ready (or gone)
+        if has_clip:
+            snap = await hass.async_add_executor_job(data.store.find, name)
+            if snap is not None:
+                async_fire_event(hass, entry, EVENT_CLIP_READY, snap)
         if data.relocate_pending and not data.recording:
             await async_relocate(hass, entry)
 
@@ -139,10 +153,23 @@ async def _async_capture(call: ServiceCall) -> ServiceResponse:
             f"{DOMAIN} clip {name}",
         )
 
-    await async_cleanup(hass, entry)
-    async_signal_changed(hass, entry.entry_id)
+    # A label given by the automation always wins over the automatic one.
+    ai_label = bool(
+        label is None
+        and call.data.get(ATTR_AI_LABEL, options.ai_label)
+        and options.ai_entity
+        and options.ai_labels
+    )
 
-    snap = SnapshotFile(name, False, now.replace(tzinfo=None))
+    await async_cleanup(hass, entry)
+    snap = SnapshotFile(name, False, now.replace(tzinfo=None), label=label)
+    async_signal_changed(hass, entry.entry_id)
+    async_fire_event(hass, entry, EVENT_CAPTURED, snap)
+    if ai_label:  # after "captured", so the events come in order
+        entry.async_create_background_task(
+            hass, async_label_snapshot(hass, entry, name), f"{DOMAIN} label {name}"
+        )
+
     return {
         "file": name,
         "image": media_url(entry, snap),
@@ -154,6 +181,8 @@ async def _async_capture(call: ServiceCall) -> ServiceResponse:
         "live": f"entityId:{data.camera}",
         "taken_at": now.isoformat(),
         "label": label,
+        # True when the AI label will follow in a few seconds.
+        "ai_label": ai_label,
     }
 
 
@@ -188,6 +217,8 @@ async def _async_set_label(call: ServiceCall) -> None:
             translation_placeholders={"file": name},
         )
     async_signal_changed(hass, entry.entry_id)
+    if snap.label:
+        async_fire_event(hass, entry, EVENT_LABELED, snap)
 
 
 @callback
