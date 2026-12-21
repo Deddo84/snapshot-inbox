@@ -58,10 +58,28 @@
             },
             "description": "A short video recorded with each snapshot. The notification still shows the photo immediately; the clip appears in the viewer as soon as it is ready. Uses Home Assistant's own recording, so the camera must support streaming.",
             "name": "Video clip"
+          },
+          "ai": {
+            "name": "Automatic labels (AI)",
+            "description": "An AI service you have already set up in Home Assistant looks at each new photo and picks one of your labels. The photo is sent to that service: with a cloud service it leaves your network, with a local model it does not. The notification is never delayed: the label appears a few seconds later.",
+            "data": {
+              "ai_label": "Label every photo automatically",
+              "ai_entity": "AI service",
+              "ai_labels": "Labels"
+            },
+            "data_description": {
+              "ai_label": "Can also be turned on or off for a single photo with the action's AI label field. A label set by the automation is never replaced.",
+              "ai_entity": "Only AI Task entities that accept images are listed.",
+              "ai_labels": "The AI can choose only among these. If none fits, the photo stays without a label."
+            }
           }
         },
         "title": "Snapshot Inbox options"
       }
+    },
+    "error": {
+      "ai_entity_required": "Choose the AI service that will look at the photos, or turn automatic labels off.",
+      "ai_labels_required": "Add at least one label, or turn automatic labels off."
     }
   },
   "services": {
@@ -78,7 +96,11 @@
         },
         "label": {
           "name": "Label",
-          "description": "Optional short tag shown in the gallery and on the dashboard card, for example \"package\", \"person\" or a name. Up to 40 characters."
+          "description": "Optional short tag shown in the gallery and on the dashboard card, for example \"package\", \"person\" or a name. Up to 40 characters. It takes precedence over the automatic label."
+        },
+        "ai_label": {
+          "name": "AI label",
+          "description": "Let the AI service chosen in the camera options label this photo. If not set, the camera's option is used. Ignored when a label is given."
         }
       },
       "name": "Capture snapshot"
@@ -112,6 +134,27 @@
         "label": {
           "name": "Label",
           "description": "New label, up to 40 characters. Leave empty to remove it."
+        }
+      }
+    }
+  },
+  "entity": {
+    "image": {
+      "last_photo": {
+        "name": "Last photo"
+      }
+    },
+    "event": {
+      "snapshot": {
+        "name": "Snapshot",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "captured": "Photo taken",
+              "labeled": "Labeled",
+              "clip_ready": "Clip ready"
+            }
+          }
         }
       }
     }

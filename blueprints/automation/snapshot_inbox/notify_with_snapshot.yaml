@@ -173,7 +173,8 @@ blueprint:
             Optional tag saved with the photo and shown in the gallery and on
             the dashboard card, for example "doorbell", "motion" or "package"
             (useful when one camera has several automations). Leave empty
-            for none.
+            for none, or for the automatic AI label if it is turned on in the
+            camera options.
           default: ""
           selector:
             text:

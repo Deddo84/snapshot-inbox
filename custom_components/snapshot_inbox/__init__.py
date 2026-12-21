@@ -9,9 +9,10 @@ from homeassistant.components.frontend import add_extra_js_url, async_remove_pan
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
@@ -41,6 +42,8 @@ from .websocket import async_setup_websocket
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 DATA_PANEL = f"{DOMAIN}_panel"
+
+PLATFORMS = [Platform.EVENT, Platform.IMAGE]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -101,6 +104,7 @@ async def async_setup_entry(
     )
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     await async_cleanup(hass, entry)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await _async_register_panel(hass)
     return True
 
@@ -109,14 +113,23 @@ async def _async_entry_updated(
     hass: HomeAssistant, entry: SnapshotInboxConfigEntry
 ) -> None:
     """Follow a rename of the entry and re-apply the cleanup rules."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return
+    entry.runtime_data.ai_failed = False  # new options: warn again if needed
+    devices = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        devices.async_update_device(device.id, name=entry.title)
     await async_relocate(hass, entry)
-    await async_cleanup(hass, entry)
+    if entry.state is ConfigEntryState.LOADED:  # not unloaded meanwhile
+        await async_cleanup(hass, entry)
 
 
 async def async_unload_entry(
     hass: HomeAssistant, entry: SnapshotInboxConfigEntry
 ) -> bool:
     """Unload an entry; remove the gallery when no camera is left."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
     others = [
         other
         for other in hass.config_entries.async_entries(DOMAIN)

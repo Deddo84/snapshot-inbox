@@ -12,11 +12,13 @@ Every notification keeps **its own** photo. Tapping it opens **that exact photo*
 
 <p align="center"><img src="docs/images/overview.png" alt="A notification with its photo, the same photo zoomed in the viewer, and the gallery in the sidebar" width="860"></p>
 
-- **Private by design.** Photos are stored in your local media folder and shown through Home Assistant's own signed links. Nothing is exposed through `/local` (`www`), nothing leaves your network.
+- **Private by design.** Photos are stored in your local media folder and shown through Home Assistant's own signed links. Nothing is exposed through `/local` (`www`), and nothing leaves your network unless you turn on automatic labels with a cloud AI service.
 - **No YAML setup.** Add a camera from *Settings → Devices & services*. Cleanup rules are editable from the integration options.
 - **Optional video clips.** A few seconds of video recorded with each snapshot, using Home Assistant's own recording. The notification still arrives instantly with the photo.
 - **A gallery in the sidebar.** *Snapshot Inbox* lists every photo by day, with *Recent* and *Saved* tabs, so you can find a photo even after dismissing its notification.
 - **Labels.** Tag a photo when you take it ("package", "person", a name…) or later, and filter the gallery by label.
+- **Automatic labels with AI (optional).** Let an AI service you already use in Home Assistant, local or cloud, pick the label of each photo among the ones you choose. Off by default.
+- **Native entities.** For every camera, an image entity with the last photo and an event entity that fires at every snapshot, ready for dashboards and automations.
 - **A dashboard card.** The latest photos of one or more cameras on any dashboard, updated live. Nothing to install separately.
 - **Works with any camera entity.** Doorbells, IP cameras, Frigate, Reolink, generic cameras.
 - **Android and iOS.** The capture action returns everything a notification needs for both apps.
@@ -102,6 +104,7 @@ The action returns:
 | `live`     | `entityId:<camera>`: as the `uri` of a notification action, opens the camera live view (Android companion app). |
 | `taken_at` | Capture time (ISO 8601).                                     |
 | `label`    | The label of the photo, or `null`.                           |
+| `ai_label` | `true` if an [automatic label](#automatic-labels-ai) will follow in a few seconds. |
 
 ### Deleting a snapshot from an automation
 
@@ -176,6 +179,53 @@ A label is a short tag saved with a photo: `package`, `person`, `Anna`, `motion`
 
 Labels are up to 40 characters; longer ones are shortened, so a notification never fails because of a label.
 
+### Automatic labels (AI)
+
+Turn them on per camera in the integration options (*Automatic labels (AI)* section):
+
+- **AI service**: an [AI Task](https://www.home-assistant.io/integrations/ai_task/) entity that accepts images, from an AI integration you have already set up.
+- **Labels**: the only answers the AI may give, for example `person`, `package`, `courier`. If none fits, the photo stays without a label.
+
+The notification is never delayed: the photo is sent at once, and the label appears a few seconds later in the gallery, in the viewer (even if it is already open) and on the card. If the AI fails, the photo simply has no label and a warning is logged.
+
+- A label set by your automation always wins: the AI is not even asked.
+- Use `ai_label: true` or `ai_label: false` in `snapshot_inbox.capture` to override the option for one photo.
+- **Privacy:** the photo is sent to the service you choose. With a cloud service it leaves your network and is subject to that service's terms; with a local model that supports images it does not.
+- **Usage:** one request for every photo taken, including those the blueprint deletes because nobody was there any more.
+
+AI can be wrong: use the labels to find and filter photos, not to open doors or disarm alarms.
+
+### Entities
+
+Each camera has a device with two entities:
+
+- **Last photo** (`image`): the newest photo, kept after a restart. Use it in any picture card. Attributes: `file`, `label`, `saved`, `url`.
+- **Snapshot** (`event`): fires with event type `captured` (photo taken), `labeled` (label set, by you or by the AI) or `clip_ready`. Attributes: `file`, `image`, `url`, `label`.
+
+For example, to be told when a package arrives:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.front_door_snapshot
+    not_from: unavailable
+    not_to: [unavailable, unknown]
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state.attributes.event_type == 'labeled'
+         and trigger.to_state.attributes.label == 'package' }}
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      title: Front door
+      message: A package has arrived.
+      data:
+        image: "{{ trigger.to_state.attributes.image }}"
+        clickAction: "{{ trigger.to_state.attributes.url }}"
+        url: "{{ trigger.to_state.attributes.url }}"
+```
+
 ### Dashboard card
 
 <p align="center"><img src="docs/images/card.png" alt="Two Snapshot Inbox cards on a dashboard: the latest photos of the front door, and only the ones labelled package" width="860"></p>
@@ -214,7 +264,8 @@ Nothing else is written anywhere: no files in `config`, `www` or elsewhere.
 
 - Photos are only reachable by logged‑in Home Assistant users (the media folder requires authentication; the viewer uses short‑lived signed links).
 - Any logged‑in user can view, save and delete photos in the viewer.
-- No cloud service, no external requests.
+- No cloud service, no external requests, with one exception that is off by default: [automatic labels](#automatic-labels-ai) send each photo to the AI service you choose.
+- The downloadable diagnostics hold only options and counts: no photos, names or labels.
 
 ## License
 

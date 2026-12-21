@@ -6,7 +6,7 @@ import re
 from typing import Final
 
 DOMAIN: Final = "snapshot_inbox"
-VERSION: Final = "0.5.0"
+VERSION: Final = "0.6.0"
 
 CONF_CAMERA: Final = "camera"
 # Name of the media folder of an entry (follows the entry title).
@@ -33,6 +33,21 @@ MIN_CLIP_DURATION: Final = 3
 MAX_CLIP_DURATION: Final = 60
 MAX_CLIP_LOOKBACK: Final = 10
 
+# Automatic labels: an AI Task entity chosen by the user looks at the photo
+CONF_AI_SECTION: Final = "ai"
+CONF_AI_LABEL: Final = "ai_label"
+CONF_AI_ENTITY: Final = "ai_entity"
+CONF_AI_LABELS: Final = "ai_labels"
+DEFAULT_AI_LABEL: Final = False
+DEFAULT_AI_LABELS: Final = {
+    "en": ["person", "package", "courier", "vehicle", "animal"],
+    "it": ["persona", "pacco", "corriere", "veicolo", "animale"],
+}
+MAX_AI_LABELS: Final = 20
+AI_TIMEOUT_SECONDS: Final = 90
+# Answer the AI gives when no label fits (never stored).
+AI_NO_LABEL: Final = "none"
+
 # Media layout: <local media dir>/snapshot_inbox/<folder>/<stem>.jpg (+ .mp4)
 # <folder> is the slug of the entry title, e.g. "front_door". Saved snapshots
 # live in <...>/<folder>/saved/ and are never cleaned up.
@@ -53,6 +68,7 @@ ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_FILE: Final = "file"
 ATTR_CLIP: Final = "clip"
 ATTR_LABEL: Final = "label"
+ATTR_AI_LABEL: Final = "ai_label"
 
 # Optional label of a snapshot ("package", "person", "Ika"...), stored in a
 # hidden ".<stem>.json" file next to the photo: the media browser does not
@@ -63,6 +79,13 @@ META_SUFFIX: Final = ".json"
 # Dispatcher signal sent with the entry id when its snapshots change
 # (gallery and dashboard card refresh live).
 SIGNAL_CHANGED: Final = f"{DOMAIN}_changed"
+
+# Dispatcher signal (one per entry) with an event type and its attributes,
+# shown by the event entity.
+SIGNAL_EVENT: Final = f"{DOMAIN}_event_{{}}"
+EVENT_CAPTURED: Final = "captured"
+EVENT_LABELED: Final = "labeled"
+EVENT_CLIP_READY: Final = "clip_ready"
 
 # 20261202-203145-a1b2.jpg  (local time, random suffix avoids collisions)
 FILENAME_RE: Final = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}\.jpg$")

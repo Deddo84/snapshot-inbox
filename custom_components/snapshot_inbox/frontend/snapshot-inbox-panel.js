@@ -759,6 +759,24 @@ class SnapshotInboxPanel extends HTMLElement {
     this._schedulePendingPoll();
   }
 
+  // Update label, clip and saved state of the photos being browsed, without
+  // adding, removing or moving any: the photo on screen never changes.
+  async _refreshDetails() {
+    let result;
+    try {
+      result = await this._hass.callWS({
+        type: "snapshot_inbox/list",
+        entry_id: this._entry,
+      });
+    } catch (err) {
+      return; // the next change or poll tries again
+    }
+    const fresh = new Map(result.snapshots.map((s) => [s.file, s]));
+    this._snapshots = this._snapshots.map((s) => fresh.get(s.file) || s);
+    this._updateChrome();
+    this._schedulePendingPoll();
+  }
+
   _syncUrl(file) {
     const params = new URLSearchParams(window.location.search);
     if (params.get("file") === file) return;
@@ -1634,7 +1652,12 @@ class SnapshotInboxPanel extends HTMLElement {
     if (this._unsubscribe || !this._hass?.connection) return;
     this._unsubscribe = this._hass.connection
       .subscribeMessage((ev) => {
-        if (this._mode !== "gallery" || ev.entry_id !== this._galleryEntry) return;
+        if (this._mode === "viewer") {
+          // A label or a clip may arrive while the photo is open.
+          if (ev.entry_id === this._entry) this._refreshDetails();
+          return;
+        }
+        if (ev.entry_id !== this._galleryEntry) return;
         clearTimeout(this._refreshTimer);
         this._refreshTimer = setTimeout(() => this._loadGallerySnaps(), 400);
       }, { type: "snapshot_inbox/subscribe" })

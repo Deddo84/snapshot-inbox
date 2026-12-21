@@ -1,0 +1,16 @@
+homeassistant==2026.10.4
+pytest-homeassistant-custom-component==0.13.375
+PyTurboJPEG==1.8.3
+av==19.0.0
+bleak-retry-connector==4.7.1
+bleak==3.0.2
+bluetooth-adapters==2.4.0
+bluetooth-auto-recovery==1.6.4
+bluetooth-data-tools==1.29.24
+dbus-fast==5.0.22
+gazetteer-matcher==1.1.0
+habluetooth==7.1.2
+hassil==3.12.1
+home-assistant-frontend==20260930.5
+home-assistant-intents==2026.10.6
+numpy==2.3.2

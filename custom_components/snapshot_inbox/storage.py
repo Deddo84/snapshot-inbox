@@ -168,6 +168,13 @@ class SnapshotStore:
             (folder / meta_name(name)).unlink(missing_ok=True)
         return SnapshotFile(name, snap.saved, snap.taken_at, snap.has_clip, label)
 
+    def set_label_if_empty(self, name: str, label: str) -> SnapshotFile | None:
+        """Label a snapshot unless it is gone or somebody labelled it already."""
+        snap = self.find(name)
+        if snap is None or snap.label:
+            return None
+        return self.set_label(name, label)
+
     def _scan(self, saved: bool) -> list[SnapshotFile]:
         folder = self.folder(saved)
         if not folder.is_dir():
@@ -191,6 +198,23 @@ class SnapshotStore:
         """Return all snapshots, newest first."""
         files = self._scan(False) + self._scan(True)
         return sorted(files, key=lambda f: f.name, reverse=True)
+
+    def latest(self) -> SnapshotFile | None:
+        """Return the newest snapshot, saved or not."""
+        paths = [
+            path
+            for folder in (self.root, self.saved_dir)
+            if folder.is_dir()
+            for path in folder.iterdir()
+            if is_valid_name(path.name)
+        ]
+        if not paths:
+            return None
+        second = max(path.name[:15] for path in paths)
+        same = [path for path in paths if path.name[:15] == second]
+        if len(same) > 1:  # taken in the same second: the last one written
+            same.sort(key=_mtime)
+        return self.find(same[-1].name)
 
     def usage(self) -> dict[str, int]:
         """Return the disk space used, in bytes, by recent and saved files.
@@ -362,6 +386,14 @@ class SnapshotStore:
         for folder in (self.saved_dir, self.root):
             if folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()
+
+
+def _mtime(path: Path) -> int:
+    """Modification time of a file; 0 if it was deleted this very moment."""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
 
 
 def remove_if_empty(folder: Path) -> None:

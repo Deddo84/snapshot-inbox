@@ -97,6 +97,24 @@ class StorageTest(unittest.TestCase):
         self.assertTrue((self.root / storage.clip_name(name)).is_file())
         self.assertIsNone(self.store.set_saved("20261202-200000-ffff.jpg", True))
 
+    def test_latest(self) -> None:
+        self.assertIsNone(self.store.latest())
+        old = self._add(self.now - timedelta(minutes=1))
+        self.assertEqual(self.store.latest().name, old)
+        first, last = self._add(self.now), self._add(self.now)
+        self._age(self.root / first, 5)
+        self.assertEqual(self.store.latest().name, last)
+        self.store.set_saved(last, True)
+        self.assertEqual(self.store.latest().name, last)  # saved ones count too
+
+    def test_set_label_if_empty(self) -> None:
+        name = self._add(self.now)
+        self.assertEqual(self.store.set_label_if_empty(name, "package").label, "package")
+        self.assertIsNone(self.store.set_label_if_empty(name, "person"))
+        self.assertEqual(self.store.find(name).label, "package")
+        self.store.delete(name)
+        self.assertIsNone(self.store.set_label_if_empty(name, "person"))
+
     # ----- deleting ----------------------------------------------------
 
     def test_delete_removes_clip_and_blocks_traversal(self) -> None:
